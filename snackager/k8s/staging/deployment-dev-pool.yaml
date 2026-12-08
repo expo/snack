@@ -6,13 +6,8 @@ spec:
   template:
     spec:
       nodeSelector:
-        $patch: replace
-        # spot wave 1 (ENG-21836): stateless staging tolerates preemption, move to the spot template.
-        scheduling.cast.ai/node-template: dev-spot
+        cloud.google.com/gke-nodepool: snackager
       tolerations:
       - key: dedicated
-        value: dev
-        effect: NoSchedule
-      - key: scheduling.cast.ai/scoped-autoscaler
-        operator: Exists
+        value: snackager
         effect: NoSchedule

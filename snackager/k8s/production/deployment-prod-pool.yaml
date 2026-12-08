@@ -6,8 +6,8 @@ spec:
   template:
     spec:
       nodeSelector:
-        pool: prod
+        cloud.google.com/gke-nodepool: snackager
       tolerations:
       - key: dedicated
-        value: prod
+        value: snackager
         effect: NoSchedule
