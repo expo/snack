@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "snack-bundler",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "APP_VERSION": "1.0.0",
+    "NPM_REGISTRY_URL": "https://registry.npmjs.org",
+    "EXPO_API_URL": "https://api.expo.dev"
+  },
+  "containers": [
+    {
+      "class_name": "BundlerContainer",
+      "image": "../bundler/Dockerfile",
+      "instance_type": "standard-1",
+      "max_instances": 20
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BUILD_COORDINATOR",
+        "class_name": "BuildCoordinator"
+      },
+      {
+        "name": "BUNDLER_CONTAINER",
+        "class_name": "BundlerContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["BuildCoordinator", "BundlerContainer"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUNDLES_BUCKET",
+      "bucket_name": "snack-bundler-bundles",
+      "preview_bucket_name": "snack-bundler-bundles-preview"
+    },
+    {
+      "binding": "NPM_CACHE_BUCKET",
+      "bucket_name": "snack-bundler-npm-cache",
+      "preview_bucket_name": "snack-bundler-npm-cache-preview"
+    }
+  ]
+}

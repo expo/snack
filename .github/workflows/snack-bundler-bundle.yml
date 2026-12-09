@@ -1,0 +1,66 @@
+name: Snack Bundler Bundle
+
+defaults:
+  run:
+    working-directory: snack-bundler
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        type: string
+        required: true
+        description: Package name from npm (supports scopes and subpaths, e.g. @react-navigation/stack)
+      version:
+        type: string
+        default: latest
+        description: Semver version, range, or dist-tag of the package to bundle
+      platforms:
+        type: string
+        default: android,ios,web
+        description: Comma separated list of platforms to bundle
+      sdk_version:
+        type: string
+        required: false
+        description: Optional Expo SDK version for resolving undeclared bundled native modules (e.g. 58.0.0)
+      upload_artifacts:
+        type: boolean
+        default: true
+        description: Upload generated bundle.js and assets as a downloadable workflow artifact
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🏗 Setup repository
+        uses: actions/checkout@v4
+
+      - name: 🏗 Setup snack-bundler
+        uses: ./.github/actions/setup-snack-bundler
+
+      - name: 🛠 Bundle package
+        env:
+          PKG_NAME: ${{ github.event.inputs.name }}
+          PKG_VERSION: ${{ github.event.inputs.version }}
+          PKG_PLATFORMS: ${{ github.event.inputs.platforms }}
+          PKG_SDK_VERSION: ${{ github.event.inputs.sdk_version }}
+        run: |
+          SPEC="${PKG_NAME}"
+          if [ -n "${PKG_VERSION}" ]; then
+            SPEC="${PKG_NAME}@${PKG_VERSION}"
+          fi
+
+          ARGS=(--platforms "${PKG_PLATFORMS}" --out-dir "${GITHUB_WORKSPACE}/snack-bundler/bundle-output" --summary-file "${GITHUB_STEP_SUMMARY}")
+          if [ -n "${PKG_SDK_VERSION}" ]; then
+            ARGS+=(--sdk-version "${PKG_SDK_VERSION}")
+          fi
+
+          pnpm bundle "${SPEC}" "${ARGS[@]}"
+
+      - name: 📤 Upload bundled artifacts
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: snack-bundle
+          path: snack-bundler/bundle-output
+          retention-days: 7
