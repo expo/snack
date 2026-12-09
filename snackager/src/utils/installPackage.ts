@@ -1,70 +1,191 @@
 import path from 'path';
+import {
+  createRegistry,
+  createResources,
+  installFsOverlay,
+  type Resources,
+  type UnpackOptions,
+} from 'smolpm';
 
-import { spawnSafeAsync, getYarnPackagerAsync } from './installDependencies';
-import { isExternal } from '../bundler/externals';
+import { installAndMount, type InstalledPackage } from './installDependencies';
+import config from '../config';
 import logger from '../logger';
+import { Package } from '../types';
 
-// TODO: find the typescript definitions for this package, `@types/sander` doesn't exists
-const { readFile, writeFile } = require('sander');
+// Bump SMOLPM_UNPACK_DISK_VERSION whenever defaultUnpackFilter changes so warm store caches invalidate.
+export const SMOLPM_UNPACK_DISK_VERSION = 'snackager-filter-v3';
+
+let sharedResources: Resources | undefined;
+
+export interface InstallPackageOptions {
+  storeDir?: string;
+  registryUrl?: string;
+  resources?: Resources;
+  unpack?: UnpackOptions;
+}
 
 export default async function installPackage(
-  cwd: string,
-  packagerFlags: string[] = [],
-): Promise<void> {
-  const content = await readFile(path.join(cwd, 'package.json'));
-  const pkg = JSON.parse(content);
+  pkg: Pick<Package, 'name' | 'version' | 'dependencies'>,
+  options: InstallPackageOptions = {},
+): Promise<InstalledPackage> {
+  installFsOverlay();
 
-  // Remove devDependencies from package.json, as we don't want yarn to fetch them
-  // https://github.com/yarnpkg/yarn/issues/3630
-  delete pkg.devDependencies;
+  const deps: Record<string, string> = {
+    [pkg.name]: pkg.version,
+  };
+  if (pkg.name !== '@babel/runtime' && !pkg.dependencies?.['@babel/runtime']) {
+    deps['@babel/runtime'] = require('@babel/runtime/package.json').version;
+  }
 
-  // No need to install dependencies that are supposed to be external
-  pkg.dependencies = pkg.dependencies || {};
-  for (const key in pkg.dependencies) {
-    if (isExternal(key)) {
-      delete pkg.dependencies[key];
+  logger.info(
+    { pkg: { name: pkg.name, version: pkg.version }, dependencies: Object.keys(deps) },
+    `installing with smolpm, dependencies: ${Object.keys(deps).join(', ')}`,
+  );
+
+  const storeDir = options.storeDir ?? path.join(config.tmpdir, '.smolpm-store');
+  const resources = options.resources ?? (sharedResources ??= createResources());
+  const unpack: UnpackOptions = options.unpack ?? {
+    filter: defaultUnpackFilter,
+    diskVersion: SMOLPM_UNPACK_DISK_VERSION,
+  };
+  const registry = createRegistry({
+    url: options.registryUrl ?? config.registry,
+    resources,
+  });
+
+  const extraDeps = new Set([pkg.name]);
+  const { view, mountRoot, cwd } = await installAndMount(deps, {
+    registry,
+    storeDir,
+    resources,
+    unpack,
+    extraDeps,
+    packageName: pkg.name,
+  });
+
+  return {
+    view,
+    mountRoot,
+    cwd,
+    storeDir,
+    registry,
+    deps,
+    extraDeps,
+    packageName: pkg.name,
+    resources,
+    unpack,
+  };
+}
+
+export function defaultUnpackFilter(entryPath: string): boolean {
+  const parts = entryPath.split('/');
+  if (parts.length > 1 && isNativeArtifactDir(parts[0].toLowerCase())) {
+    return false;
+  }
+
+  for (let i = 0; i < parts.length - 1; i++) {
+    const dir = parts[i].toLowerCase();
+    const dot = dir.lastIndexOf('.');
+    if (dot !== -1 && isNativeBundleDirExt(dir.slice(dot))) {
+      return false;
     }
   }
 
-  // Add commonly used dependencies
-  if (!pkg.dependencies['@babel/runtime']) {
-    pkg.dependencies['@babel/runtime'] = require('@babel/runtime/package.json').version;
+  const basename = parts[parts.length - 1].toLowerCase();
+  const dot = basename.lastIndexOf('.');
+  return dot === -1 || !isNonRuntimeExt(basename.slice(dot));
+}
+
+function isNativeArtifactDir(dir: string): boolean {
+  switch (dir) {
+    case 'prebuilds':
+    case 'local-maven-repo':
+      return true;
+    default:
+      return false;
   }
+}
 
-  // Rewrite file
-  await writeFile(path.join(cwd, 'package.json'), JSON.stringify(pkg, undefined, 2));
+function isNativeBundleDirExt(ext: string): boolean {
+  switch (ext) {
+    case '.xcframework':
+    case '.framework':
+    case '.dsym':
+    case '.xcodeproj':
+    case '.xcworkspace':
+      return true;
+    default:
+      return false;
+  }
+}
 
-  const logMetadata = {
-    pkg: {
-      name: pkg.name,
-      version: pkg.version,
-    },
-  };
-
-  const regularDependencies = Object.keys(pkg.dependencies || {}).map(
-    (name) => `${name}${pkg.dependencies[name] ? `@${pkg.dependencies[name]}` : ''}`,
-  );
-  logger.info(
-    { ...logMetadata, dependencies: regularDependencies },
-    `running yarn --production, dependencies: ${regularDependencies.join(', ')}`,
-  );
-
-  const yarn = await getYarnPackagerAsync();
-  const flags = [
-    ...packagerFlags,
-    '--ignore-scripts', // Don't want to run malicious post-install scripts.
-    '--production', // Don't need to install dev dependencies.
-    '--ignore-engines', // Sometimes sub-dependencies will want a specific version of Node. Don't care, try anyway.
-    '--ignore-platform', // Some libraries use fsevents, which is not compatible on linux. Don't care, try anway.
-    '--non-interactive', // In some cases yarn/npm will show an interactive prompt. Throw an error instead.
-  ];
-  try {
-    await spawnSafeAsync(yarn, ['--no-default-rc', ...flags], cwd);
-  } catch (e) {
-    logger.warn({ pkg, error: e }, `error running yarn: ${e.message}. trying npm instead.`);
-    if (e.stdour) logger.warn({ pkg, error: e }, `  - stdout: ${e.stdout}`);
-    if (e.stderr) logger.warn({ pkg, error: e }, `  - stderr: ${e.stderr}`);
-    // Disallow git dependencies (requires npm 12+)
-    await spawnSafeAsync('npm', ['install', ...flags, '--allow-git=none'], cwd);
+function isNonRuntimeExt(ext: string): boolean {
+  switch (ext) {
+    // Docs, sourcemaps, and TypeScript incremental build info
+    case '.map':
+    case '.md':
+    case '.markdown':
+    case '.tsbuildinfo':
+      return true;
+    // Compiled native binaries and platform archives
+    case '.node':
+    case '.a':
+    case '.so':
+    case '.dylib':
+    case '.dll':
+    case '.exe':
+    case '.lib':
+    case '.o':
+    case '.obj':
+    case '.aar':
+    case '.jar':
+    case '.dex':
+    case '.apk':
+    case '.ipa':
+      return true;
+    // Embedded tarballs and archives
+    case '.tar':
+    case '.tgz':
+    case '.gz':
+    case '.bz2':
+    case '.xz':
+    case '.zst':
+    case '.zip':
+      return true;
+    // Native source and build files
+    case '.c':
+    case '.cc':
+    case '.cpp':
+    case '.cxx':
+    case '.h':
+    case '.hh':
+    case '.hpp':
+    case '.hxx':
+    case '.m':
+    case '.mm':
+    case '.swift':
+    case '.kt':
+    case '.kts':
+    case '.java':
+    case '.gradle':
+    case '.podspec':
+    case '.plist':
+    case '.pbxproj':
+    case '.cmake':
+    case '.gyp':
+    case '.gypi':
+    case '.xcconfig':
+    case '.modulemap':
+    case '.pch':
+    case '.sln':
+    case '.vcxproj':
+    case '.props':
+    case '.targets':
+    case '.storyboard':
+    case '.xib':
+    case '.xcprivacy':
+      return true;
+    default:
+      return false;
   }
 }

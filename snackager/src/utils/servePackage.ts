@@ -3,7 +3,11 @@ import fetchMetadata from './fetchMetadata';
 import findVersion from './findVersion';
 import type { BundleRequest } from './parseRequest';
 import resolveDependencies from './resolveDependencies';
-import { PackageNotFoundError, UnbundleablePackageError } from '../errors';
+import {
+  PackageNotFoundError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../errors';
 import { createRedisClient } from '../external/redis';
 import logger from '../logger';
 
@@ -55,6 +59,8 @@ export default async function servePackage({
       logger.warn({ pkg, error: e }, `package not found in the registry`);
     } else if (e instanceof UnbundleablePackageError) {
       logger.warn({ pkg, error: e }, `package cannot be bundled for the Snack runtime`);
+    } else if (e instanceof UnsupportedVersionPackageError) {
+      logger.warn({ pkg, error: e }, `package has unsupported dependency version`);
     } else {
       logger.error({ pkg, error: e }, `unexpected error while serving package`);
     }

@@ -1,4 +1,5 @@
 import enhancedResolve from 'enhanced-resolve';
+import fs from 'fs';
 import _ from 'lodash';
 import MemoryFS from 'memory-fs';
 import fetch from 'node-fetch';
@@ -7,35 +8,35 @@ import semver from 'semver';
 import validate from 'validate-npm-package-name';
 import webpack from 'webpack';
 
-import installDependencies from './installDependencies';
+import installDependencies, { type InstalledPackage } from './installDependencies';
+import { isValidVersionSpecifier } from './resolveDependencies';
 import { isExternal } from '../bundler/externals';
 import getResolverConfig from '../bundler/getResolverConfig';
 import makeConfig from '../bundler/makeConfig';
 import config from '../config';
-import { UnbundleablePackageError } from '../errors';
+import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
 import logger from '../logger';
 import { Package } from '../types';
 
-// TODO: find the typescript definitions for this package, `@types/sander` doesn't exists
-const { stat, readFile } = require('sander');
-
 type UnsafeOptions = {
   pkg: Package;
-  cwd: string;
+  cwd?: string;
   deep?: string | null;
   base: string;
   externals: string[]; // array of peerDependencies. e.g. `["graphql"]`
   platforms: string[];
+  installed?: InstalledPackage;
 };
 
 type Options = {
   pkg: Package;
-  cwd: string;
+  cwd?: string;
   deep?: string | null;
   base: string;
   externalDependencies: { [key: string]: string | null };
   platforms: string[];
   sdkVersion?: string;
+  installed?: InstalledPackage;
 };
 
 type ResolvedEntry = {
@@ -51,8 +52,14 @@ async function packageBundleUnsafe({
   externals,
   platforms,
   base,
+  installed,
 }: UnsafeOptions): Promise<{ [key: string]: { [key: string]: Buffer } }> {
-  const content = await readFile(path.join(cwd, 'package.json'));
+  const packageDir = installed?.cwd ?? cwd;
+  if (!packageDir) {
+    throw new Error(`Missing package directory for "${pkg.name}@${pkg.version}".`);
+  }
+  const mountRoot = installed?.mountRoot ?? packageDir;
+  const content = await fs.promises.readFile(path.join(packageDir, 'package.json'), 'utf8');
   const packageJson = JSON.parse(content);
 
   const entries = await Promise.all(
@@ -60,8 +67,11 @@ async function packageBundleUnsafe({
       (platform) =>
         new Promise<ResolvedEntry>((resolve) => {
           // TODO: check why the types doesn't match here
-          const resolveEntry = enhancedResolve.create(getResolverConfig(platform) as any);
-          resolveEntry(path.join(cwd, deep ?? ''), '', (err, res) =>
+          const resolveEntry = enhancedResolve.create({
+            ...getResolverConfig(platform),
+            ...(installed ? { fileSystem: fs as any } : {}),
+          } as any);
+          resolveEntry(path.join(packageDir, deep ?? ''), '', (err, res) =>
             resolve({
               platform,
               entry: err ? '' : res,
@@ -77,8 +87,8 @@ async function packageBundleUnsafe({
   // If we couldn't resolve any entry file, check if it's a TypeScript definition package
   if (invalidEntries.length === entries.length) {
     try {
-      const file = path.join(cwd, packageJson.types || packageJson.typings || 'index');
-      await stat(file.endsWith('.d.ts') ? file : `${file}.d.ts`);
+      const file = path.join(packageDir, packageJson.types || packageJson.typings || 'index');
+      await fs.promises.stat(file.endsWith('.d.ts') ? file : `${file}.d.ts`);
       logger.warn(
         { pkg, platforms },
         `no valid entry found, assuming this is a TypeScript definition package`,
@@ -109,7 +119,8 @@ async function packageBundleUnsafe({
 
   const configs = validEntries.map(({ entry, platform }) =>
     makeConfig({
-      root: cwd,
+      root: mountRoot,
+      packageRoot: packageDir,
       entry,
       output: {
         path: `/${platform}`,
@@ -149,6 +160,11 @@ async function packageBundleUnsafe({
   );
 
   const compiler = webpack(configs);
+  if (installed) {
+    for (const childCompiler of compiler.compilers) {
+      childCompiler.inputFileSystem = fs as any;
+    }
+  }
   const memoryFs = new MemoryFS();
   compiler.outputFileSystem = memoryFs;
 
@@ -196,7 +212,11 @@ async function packageBundleUnsafe({
         // Remove internal directory paths encoded by certain plugins like reanimated2
         if (name.endsWith('.js')) {
           const code = items[key].toString('utf8');
-          items[key] = Buffer.from(code.split(cwd).join(''), 'utf8');
+          const stripped =
+            mountRoot === packageDir
+              ? code.split(packageDir).join('')
+              : code.split(packageDir).join('').split(mountRoot).join('');
+          items[key] = Buffer.from(stripped, 'utf8');
         }
       }
     });
@@ -223,6 +243,7 @@ export default (async function packageBundle({
   platforms,
   base,
   sdkVersion,
+  installed,
 }: Options): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   let externals = Object.keys(externalDependencies);
   const logMetadata = { pkg };
@@ -237,6 +258,7 @@ export default (async function packageBundle({
         externals,
         platforms,
         base,
+        installed,
       });
       initialPlatforms.forEach((platform) => {
         if (!files[platform]) {
@@ -309,6 +331,11 @@ export default (async function packageBundle({
                   version = externalDependencies[packageName]!;
                 } else if (pkg.devDependencies?.[packageName]) {
                   version = pkg.devDependencies[packageName];
+                  if (!isValidVersionSpecifier(version)) {
+                    throw new UnsupportedVersionPackageError(
+                      `Snack does not support non-semver version references, found: "${packageName}" = "${version}".`,
+                    );
+                  }
                 } else if (sdkVersion) {
                   const bundledVersion = await getBundledVersionAsync(packageName, sdkVersion);
                   if (bundledVersion != null) {
@@ -333,7 +360,7 @@ export default (async function packageBundle({
 
             // Install dependencies and re-try bundling
             if (Object.keys(missingDependencies).length) {
-              await installDependencies(pkg, cwd, missingDependencies);
+              await installDependencies(pkg, installed, missingDependencies);
               installedDependencies = [
                 ...installedDependencies,
                 ...Object.keys(missingDependencies),
@@ -365,7 +392,8 @@ export default (async function packageBundle({
             )}".`,
           );
         } else {
-          throw err instanceof UnbundleablePackageError
+          throw err instanceof UnbundleablePackageError ||
+            err instanceof UnsupportedVersionPackageError
             ? err
             : new UnbundleablePackageError(err.message, { cause: err });
         }

@@ -2,22 +2,19 @@ import fs from 'fs';
 import fetch from 'node-fetch';
 import path from 'path';
 import raven from 'raven';
+import { UnsupportedSpecifierError } from 'smolpm';
 
 import addS3Redirect from './addS3Redirect';
-import fetchAndExtract from './fetchAndExtract';
-import findPath from './findPath';
+import { type InstalledPackage } from './installDependencies';
 import installPackage from './installPackage';
 import packageBundle from './packageBundle';
 import uploadFile from './uploadFile';
 import getCachePrefix from '../cache-busting';
 import config from '../config';
-import { UnbundleablePackageError } from '../errors';
+import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
 import { createRedisClient } from '../external/redis';
 import logger from '../logger';
 import { Package } from '../types';
-
-// TODO: find the typescript definitions for this package, `@types/sander` doesn't exists
-const { mkdir, writeFile, exists } = require('sander');
 
 type Options = {
   pkg: Package;
@@ -119,6 +116,9 @@ export default async function fetchBundle({
           if (inProgress.errorName === 'UnbundleablePackageError') {
             throw new UnbundleablePackageError(inProgress.message);
           }
+          if (inProgress.errorName === 'UnsupportedVersionPackageError') {
+            throw new UnsupportedVersionPackageError(inProgress.message);
+          }
           throw new Error(inProgress.message);
         }
     }
@@ -134,7 +134,14 @@ export default async function fetchBundle({
       }
 
       if (process.env.DEBUG_LOCAL_FILES) {
-        if (await exists(path.join(config.tmpdir, 'output', `${handle}-${platform}/.done`))) {
+        if (
+          await fs.promises
+            .access(path.join(config.tmpdir, 'output', `${handle}-${platform}/.done`))
+            .then(
+              () => true,
+              () => false,
+            )
+        ) {
           logger.info(
             { ...logMetadata, platform },
             `package is cached locally for platform: ${platform}`,
@@ -202,26 +209,20 @@ export default async function fetchBundle({
     return { name: fullName, version, pending: true };
   }
 
-  let dir: string | undefined;
+  let installed: InstalledPackage | undefined;
   try {
-    await fs.promises.mkdir(config.tmpdir, { recursive: true });
-    dir = await fs.promises.mkdtemp(path.join(config.tmpdir, 'build-'));
-    logger.info(logMetadata, `fetching package`);
-    await fetchAndExtract(pkg, dir);
-
-    const cwd = `${dir}/${findPath(pkg.name, dir)}`;
-    logger.info(logMetadata, `installing package at ${cwd}`);
-    await installPackage(cwd);
+    logger.info(logMetadata, `installing package`);
+    installed = await installPackage(pkg);
 
     logger.info(logMetadata, 'packaging bundle');
     const files = await packageBundle({
       pkg,
-      cwd,
       deep,
       externalDependencies: peerDependencies,
       base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
       platforms: unavailable,
       sdkVersion,
+      installed,
     });
 
     if (process.env.DEBUG_LOCAL_FILES) {
@@ -235,12 +236,13 @@ export default async function fetchBundle({
             Object.keys(files[platform]).map(async (file) => {
               const filename = path.join(dir, file);
 
-              await mkdir(path.dirname(filename));
-              await writeFile(filename, files[platform][file]);
+              await fs.promises.mkdir(path.dirname(filename), { recursive: true });
+              await fs.promises.writeFile(filename, files[platform][file] as unknown as Uint8Array);
             }),
           );
 
-          await writeFile(path.join(dir, '.done'), '');
+          await fs.promises.mkdir(dir, { recursive: true });
+          await fs.promises.writeFile(path.join(dir, '.done'), '');
         }),
       );
     } else {
@@ -295,7 +297,14 @@ export default async function fetchBundle({
     logger.info(logMetadata, `marking id as finished`);
     client.del(buildStatusRedisId);
   } catch (error) {
-    const isClientError = error instanceof UnbundleablePackageError;
+    const clientError =
+      error instanceof UnsupportedSpecifierError
+        ? new UnsupportedVersionPackageError(error.message)
+        : error instanceof UnbundleablePackageError ||
+          error instanceof UnsupportedVersionPackageError
+        ? error
+        : null;
+    const isClientError = clientError !== null;
     const log = isClientError ? logger.warn.bind(logger) : logger.error.bind(logger);
     log(
       { ...logMetadata, error },
@@ -306,8 +315,8 @@ export default async function fetchBundle({
       .multi()
       .hmset(buildStatusRedisId, {
         type: 'error',
-        message: error.message,
-        ...(isClientError && { errorName: error.name }),
+        message: clientError?.message ?? error.message,
+        ...(clientError && { errorName: clientError.name }),
       })
       .expire(buildStatusRedisId, 60 * 5)
       .exec();
@@ -315,9 +324,7 @@ export default async function fetchBundle({
       raven.captureException(error);
     }
   } finally {
-    if (dir && !process.env.DEBUG_LOCAL_FILES) {
-      await fs.promises.rm(dir, { recursive: true, force: true });
-    }
+    await installed?.view.release();
   }
 
   logger.info(logMetadata, `done! cleaning up`);
