@@ -80,7 +80,7 @@ it('hides `@babel/core` as peer dependency', () => {
 });
 
 describe('version specifiers', () => {
-  function resolveWithDependency(version: string) {
+  function resolveWithDependency(version: string, section = 'dependencies') {
     const meta: Metadata = {
       name: '<package>',
       'dist-tags': { latest: '1.0.0' },
@@ -89,31 +89,19 @@ describe('version specifiers', () => {
           name: '<package>',
           version: '1.0.0',
           dist: {} as any,
-          dependencies: { dependency: version },
+          [section]: { dependency: version },
         },
       },
     };
     return () => resolveDependencies(meta, '1.0.0', true);
   }
 
-  it.each([
-    '1.2.3',
-    '^1.2.3',
-    '~1.2',
-    '1.x',
-    '>=1 <2',
-    '*',
-    '',
-    'latest',
-    'next',
-    'canary-2024.1',
-    'workspace:*',
-    'workspace:^',
-    'workspace:~',
-    'workspace:^1.2.3',
-  ])('allows %p', (version) => {
-    expect(resolveWithDependency(version)).not.toThrow();
-  });
+  it.each(['1.2.3', '^1.2.3', '~1.2', '1.x', '>=1 <2', '*', '', 'latest', 'next', 'canary-2024.1'])(
+    'allows %p',
+    (version) => {
+      expect(resolveWithDependency(version)).not.toThrow();
+    },
+  );
 
   it.each([
     '.',
@@ -131,10 +119,21 @@ describe('version specifiers', () => {
     'npm:foo@1.0.0',
     'https://example.com/foo.tgz',
     'workspace:',
+    'workspace:*',
+    'workspace:^',
+    'workspace:~',
+    'workspace:^1.2.3',
     'workspace:../foo',
     'workspace:packages/foo',
     'workspace:github:user/repo',
   ])('blocks %p', (version) => {
     expect(resolveWithDependency(version)).toThrow(UnsupportedVersionPackageError);
+  });
+
+  it('allows non-registry devDependencies while blocking workspace:* in runtime sections', () => {
+    expect(resolveWithDependency('workspace:*', 'devDependencies')).not.toThrow();
+    for (const section of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+      expect(resolveWithDependency('workspace:*', section)).toThrow(UnsupportedVersionPackageError);
+    }
   });
 });
