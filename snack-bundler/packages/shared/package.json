@@ -1,0 +1,27 @@
+{
+  "name": "@snack-bundler/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "semver": "^7.8.6"
+  },
+  "devDependencies": {
+    "@types/semver": "^7.7.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.4"
+  }
+}
