@@ -28,7 +28,7 @@ export class BundlerContainer extends DurableObject<Env> {
     const exports = this.ctx.exports as unknown as WorkerExports;
 
     try {
-      await container.interceptOutboundHttp('npm-proxy.internal', exports.NpmRegistryGateway());
+      await container.interceptOutboundHttp('npm-proxy.internal', exports.NpmRegistryGateway);
       await container.interceptOutboundHttp(
         'artifact-sink.internal',
         exports.ArtifactUploadGateway({

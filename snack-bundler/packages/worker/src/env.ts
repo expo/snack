@@ -27,9 +27,7 @@ export interface Env {
  * Strongly typed `ctx.exports` shape for Cloudflare Workers loopback entrypoints.
  */
 export interface WorkerExports {
-  NpmRegistryGateway: {
-    (opts?: { props?: Record<string, never> }): Fetcher<NpmRegistryGateway>;
-  };
+  NpmRegistryGateway: Fetcher<NpmRegistryGateway>;
   ArtifactUploadGateway: {
     (opts: { props: ArtifactUploadProps }): Fetcher<ArtifactUploadGateway>;
   };
