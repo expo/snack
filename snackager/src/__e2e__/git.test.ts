@@ -4,7 +4,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { SDKVersion, setSnackSDKFetch, SnackFiles } from 'snack-sdk';
-import util from 'util';
 
 import { importAsync } from '../git';
 
@@ -23,9 +22,6 @@ jest.mock('@expo/spawn-async', () => {
       ),
   };
 });
-
-// TODO: replace rimraf with fs.rm once node 14.40 lands
-const rimraf = util.promisify(require('rimraf'));
 
 const SAVE_ID = '7777771777';
 const ASSET_URL = 'https://myuploadedasset.com/777';
@@ -327,7 +323,7 @@ async function createRepo(config: {
     name,
   );
   try {
-    await rimraf(workdir);
+    await fs.promises.rm(workdir, { recursive: true, force: true });
   } catch {}
   fs.mkdirSync(workdir, { recursive: true });
   Object.keys(files).map((filename) => {
