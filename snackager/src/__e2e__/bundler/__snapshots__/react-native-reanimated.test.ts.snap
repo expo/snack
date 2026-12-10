@@ -11,7 +11,7 @@ exports[`creates bundle for react-native-reanimated@2.9.1 1`] = `
           "react-native/Libraries/Renderer/shims/ReactNative",
           "react/jsx-runtime",
         ],
-        "size": 615000,
+        "size": 0,
       },
     },
     "ios": {
@@ -22,7 +22,7 @@ exports[`creates bundle for react-native-reanimated@2.9.1 1`] = `
           "react-native/Libraries/Renderer/shims/ReactNative",
           "react/jsx-runtime",
         ],
-        "size": 615000,
+        "size": 0,
       },
     },
     "web": {
@@ -32,7 +32,7 @@ exports[`creates bundle for react-native-reanimated@2.9.1 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 612000,
+        "size": 0,
       },
     },
   },
@@ -56,7 +56,7 @@ exports[`creates bundle for react-native-reanimated@3.14.0 1`] = `
           "react-native/Libraries/Renderer/shims/ReactNative",
           "react/jsx-runtime",
         ],
-        "size": 894000,
+        "size": 0,
       },
     },
     "ios": {
@@ -67,7 +67,7 @@ exports[`creates bundle for react-native-reanimated@3.14.0 1`] = `
           "react-native/Libraries/Renderer/shims/ReactNative",
           "react/jsx-runtime",
         ],
-        "size": 894000,
+        "size": 0,
       },
     },
     "web": {
@@ -76,7 +76,7 @@ exports[`creates bundle for react-native-reanimated@3.14.0 1`] = `
           "react",
           "react-native",
         ],
-        "size": 876000,
+        "size": 0,
       },
     },
   },

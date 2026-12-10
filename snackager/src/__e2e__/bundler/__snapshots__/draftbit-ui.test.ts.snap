@@ -5,16 +5,16 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
   "files": {
     "android": {
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
         "size": 0,
@@ -56,21 +56,21 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
           "react/jsx-runtime",
           "util",
         ],
-        "size": 1278000,
+        "size": 0,
       },
     },
     "ios": {
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
         "size": 0,
@@ -111,21 +111,21 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
           "react/jsx-runtime",
           "util",
         ],
-        "size": 1275000,
+        "size": 0,
       },
     },
     "web": {
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
-        "size": 15000,
+        "size": 0,
       },
       "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
         "size": 0,
@@ -161,7 +161,7 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
           "react/jsx-runtime",
           "util",
         ],
-        "size": 2601000,
+        "size": 0,
       },
     },
   },
@@ -193,7 +193,7 @@ exports[`externalizes package-externals of dependencies 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 309000,
+        "size": 0,
       },
     },
     "ios": {
@@ -212,7 +212,7 @@ exports[`externalizes package-externals of dependencies 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 312000,
+        "size": 0,
       },
     },
     "web": {
@@ -227,7 +227,7 @@ exports[`externalizes package-externals of dependencies 1`] = `
           "react-native-svg",
           "react/jsx-runtime",
         ],
-        "size": 696000,
+        "size": 0,
       },
     },
   },

@@ -8,7 +8,7 @@ exports[`filter aliased react-native dependencies 1`] = `
         "externals": [
           "react-native",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "ios": {
@@ -18,7 +18,7 @@ exports[`filter aliased react-native dependencies 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "web": {

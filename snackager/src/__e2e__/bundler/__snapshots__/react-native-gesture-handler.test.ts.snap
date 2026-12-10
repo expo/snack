@@ -10,7 +10,7 @@ exports[`created bundle for react-native-gesture-handler 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 51000,
+        "size": 0,
       },
     },
     "ios": {
@@ -20,7 +20,7 @@ exports[`created bundle for react-native-gesture-handler 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 51000,
+        "size": 0,
       },
     },
     "web": {
@@ -30,7 +30,7 @@ exports[`created bundle for react-native-gesture-handler 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 108000,
+        "size": 0,
       },
     },
   },
@@ -50,7 +50,7 @@ exports[`creates bundle for subpath 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 33000,
+        "size": 0,
       },
     },
     "ios": {
@@ -60,7 +60,7 @@ exports[`creates bundle for subpath 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 33000,
+        "size": 0,
       },
     },
     "web": {
@@ -70,7 +70,7 @@ exports[`creates bundle for subpath 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 93000,
+        "size": 0,
       },
     },
   },
