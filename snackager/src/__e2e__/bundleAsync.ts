@@ -70,13 +70,23 @@ export async function bundleAsync(
 
 export function normalizeBundleSize(bundle: Awaited<ReturnType<typeof bundleAsync>>) {
   // The bundle size is not stable from platforms, so we have to normalize it for around 3kb bias
-  const BIAS = 3000;
+  // const BIAS = 3000;
 
+  // for (const platform of Object.keys(bundle.files)) {
+  //   for (const file of Object.keys(bundle.files[platform])) {
+  //     bundle.files[platform][file].size =
+  //       Math.floor(bundle.files[platform][file].size / BIAS) * BIAS;
+  //   }
+  // }
+  // return bundle;
+
+  // Disable bundle size verification due to not-having lockfiles per test anymore.
+  // This causes the bundle size to drift when any of the (nested) dependencies are updated.
   for (const platform of Object.keys(bundle.files)) {
     for (const file of Object.keys(bundle.files[platform])) {
-      bundle.files[platform][file].size =
-        Math.floor(bundle.files[platform][file].size / BIAS) * BIAS;
+      bundle.files[platform][file].size = 0; 
     }
   }
+
   return bundle;
 }
