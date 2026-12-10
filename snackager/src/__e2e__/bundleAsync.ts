@@ -84,7 +84,7 @@ export function normalizeBundleSize(bundle: Awaited<ReturnType<typeof bundleAsyn
   // This causes the bundle size to drift when any of the (nested) dependencies are updated.
   for (const platform of Object.keys(bundle.files)) {
     for (const file of Object.keys(bundle.files[platform])) {
-      bundle.files[platform][file].size = 0; 
+      bundle.files[platform][file].size = 0;
     }
   }
 
