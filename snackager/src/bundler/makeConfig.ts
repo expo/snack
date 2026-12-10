@@ -12,6 +12,7 @@ import getResolverConfig from './getResolverConfig';
 
 type Options = {
   root: string;
+  packageRoot?: string;
   entry: string;
   output: {
     path: string;
@@ -28,6 +29,7 @@ type Options = {
 
 export default ({
   root,
+  packageRoot,
   entry,
   output,
   externals,
@@ -36,11 +38,12 @@ export default ({
   expoRouterPlugin,
 }: Options): webpack.Configuration => {
   root = fs.realpathSync(root);
+  const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
   const babelLoader = require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
 
   return {
-    context: root,
+    context: resolvedPackageRoot,
     mode: 'production',
     entry,
     output: {
@@ -113,7 +116,7 @@ export default ({
           test: /\.(bmp|gif|jpg|jpeg|png|svg|mp4|ttf|otf)$/,
           use: {
             loader: assetLoader,
-            options: { platform, root },
+            options: { platform, root, packageRoot: resolvedPackageRoot },
           },
         },
       ],

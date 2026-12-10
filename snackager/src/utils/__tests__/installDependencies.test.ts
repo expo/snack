@@ -1,36 +1,51 @@
-import spawnAsync from '@expo/spawn-async';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
-import { Package } from '../../types';
+import { serveRegistry } from './helpers/mockRegistry';
 import installDependencies from '../installDependencies';
+import installPackage from '../installPackage';
 
-jest.mock('@expo/spawn-async');
+it('installs newly discovered peer or subpath dependencies into the smolpm view', async () => {
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
+  let registry: Awaited<ReturnType<typeof serveRegistry>> | undefined;
+  let installed: Awaited<ReturnType<typeof installPackage>> | undefined;
+  try {
+    registry = await serveRegistry({
+      fixture: { files: { 'index.js': 'module.exports = "fixture";' } },
+      '@scope/peer': { files: { 'index.js': 'module.exports = "peer";' } },
+    });
 
-it.each([false, true])(
-  'keeps dependency specs after installer options with fallback=%s',
-  async (fallback) => {
-    jest.mocked(spawnAsync).mockReset();
-    (spawnAsync as jest.Mock).mockImplementation(async (command) => {
-      if (command === 'which') return { stdout: '/trusted/yarnpkg' };
-      if (command === '/trusted/yarnpkg' && fallback) throw new Error('Yarn failed');
-      return { stdout: '' };
-    });
-    await installDependencies({ name: 'fixture', version: '1.0.0' } as Package, '/package', {
-      '@scope/peer': '1.0.0',
-    });
-    const calls = jest.mocked(spawnAsync).mock.calls.slice(1);
-    expect(calls.map(([command]) => command)).toEqual(
-      fallback ? ['/trusted/yarnpkg', 'npm'] : ['/trusted/yarnpkg'],
+    installed = await installPackage(
+      { name: 'fixture', version: '1.0.0' },
+      { registryUrl: registry.url, storeDir },
     );
-    for (const [command, args] of calls) {
-      const boundary = args!.indexOf('--');
-      expect(args!.slice(0, boundary)).toContain('--ignore-scripts');
-      expect(args!.slice(boundary + 1)).toEqual(['@scope/peer@1.0.0']);
-      if (command === '/trusted/yarnpkg') {
-        expect(args!.slice(0, 2)).toEqual(['--no-default-rc', 'add']);
-      } else {
-        expect(args![0]).toBe('install');
-        expect(args).not.toContain('--no-default-rc');
-      }
-    }
-  },
-);
+    const prevMountRoot = installed.mountRoot;
+
+    const view = await installDependencies(
+      { name: 'fixture', version: '1.0.0' } as any,
+      installed,
+      {
+        '@scope/peer': '1.0.0',
+      },
+    );
+
+    expect(view).toBe(installed.view);
+    expect(installed.mountRoot.startsWith('/__smolpm__/')).toBe(true);
+    expect(installed.mountRoot).not.toBe(prevMountRoot);
+    expect(installed.cwd).toBe(path.posix.join(installed.mountRoot, 'node_modules/fixture'));
+    expect(() =>
+      fs.readFileSync(path.join(prevMountRoot, 'node_modules/fixture/package.json'), 'utf8'),
+    ).toThrow(/ENOENT/);
+    expect(fs.readFileSync(path.join(installed.cwd, 'index.js'), 'utf8')).toBe(
+      'module.exports = "fixture";',
+    );
+    expect(
+      fs.readFileSync(path.join(installed.mountRoot, 'node_modules/@scope/peer/index.js'), 'utf8'),
+    ).toBe('module.exports = "peer";');
+  } finally {
+    await installed?.view.release();
+    await registry?.close();
+    await fs.promises.rm(storeDir, { recursive: true, force: true });
+  }
+});

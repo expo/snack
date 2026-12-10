@@ -1,111 +1,89 @@
-import spawnAsync, { SpawnPromise, SpawnResult } from '@expo/spawn-async';
+import path from 'path';
+import {
+  install,
+  mountView,
+  type Registry,
+  type Resources,
+  type UnpackOptions,
+  type View,
+} from 'smolpm';
 
+import { isExternal } from '../bundler/externals';
 import logger from '../logger';
 import { Package } from '../types';
 
-/**
- ***************************************************
- * ____    _    _   _  ____ _____ ____
- * |  _ \  / \  | \ | |/ ___| ____|  _ \
- * | | | |/ _ \ |  \| | |  _|  _| | |_) |
- * | |_| / ___ \| |\  | |_| | |___|  _ <
- * |____/_/   \_\_| \_|\____|_____|_| \_\
- *
- * This prevents yarn from seeing the environment variables of this process (which
- * include a bunch of secrets and stuff). Don't change the `env` config lightly.
- *
- ***************************************************
- */
+export interface InstalledPackage {
+  view: View;
+  mountRoot: string;
+  cwd: string;
+  storeDir: string;
+  registry: Registry;
+  deps: Record<string, string>;
+  extraDeps: Set<string>;
+  packageName: string;
+  resources: Resources;
+  unpack?: UnpackOptions;
+}
 
-export function spawnSafeAsync(
-  cmd: string,
-  args?: string[],
-  cwd?: string,
-): SpawnPromise<SpawnResult> {
-  // spawn handles shell escaping for us, since we can have untrusted input here
-  return spawnAsync(cmd, args, {
-    cwd,
-    env: {
-      PATH: process.env.PATH,
-      // In the current CI environment, we run builds in a Nixos-like
-      // container, and we use volta to install node, npm, and yarn.  The node
-      // binary which volta installs is dynamically linked to hard-coded paths
-      // in /lib64, which do not exist in Nixos.  Instead, the libraries are in
-      // paths listed in $LD_LIBRARY_PATH
-      LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
-
-      // Disable any corepack validation checks in yarn
-      // See: https://github.com/yarnpkg/yarn/issues/9015
-      SKIP_YARN_COREPACK_CHECK: '0',
-      YARN_IGNORE_PATH: '1',
-    },
+export async function installAndMount(
+  deps: Record<string, string>,
+  options: Pick<
+    InstalledPackage,
+    'registry' | 'storeDir' | 'resources' | 'unpack' | 'extraDeps' | 'packageName'
+  >,
+): Promise<{ view: View; mountRoot: string; cwd: string }> {
+  const { view } = await install(deps, {
+    registry: options.registry,
+    mode: 'mixed',
+    store: options.storeDir,
+    resources: options.resources,
+    unpack: options.unpack,
+    skip: (name) => isExternal(name) && !options.extraDeps.has(name),
   });
-}
 
-export async function getYarnPackagerAsync(): Promise<string> {
-  const yarnBinaryPath = await spawnSafeAsync('which', ['yarnpkg']);
-  return yarnBinaryPath.stdout.trim();
-}
-
-async function installDependencyAsync(
-  yarn: string,
-  name: string,
-  version: string,
-  cwd: string,
-  packages: string[],
-): Promise<void> {
-  /**
-   ***************************************************
-   * ____    _    _   _  ____ _____ ____
-   * |  _ \  / \  | \ | |/ ___| ____|  _ \
-   * | | | |/ _ \ |  \| | |  _|  _| | |_) |
-   * | |_| / ___ \| |\  | |_| | |___|  _ <
-   * |____/_/   \_\_| \_|\____|_____|_| \_\
-   *
-   * Ignoring scripts is a key part of sandboxing this. Don't change it lightly!
-   *
-   ***************************************************
-   */
-  const flags = [
-    '--ignore-scripts', // Don't want to run malicious post-install scripts.
-    '--production', // Don't need to install dev dependencies.
-    '--ignore-engines', // Sometimes sub-dependencies will want a specific version of Node. Don't care, try anyway.
-    '--ignore-platform', // Some libraries use fsevents, which is not compatible on linux. Don't care, try anway.
-    '--non-interactive', // In some cases yarn/npm will show an interactive prompt. Throw an error instead.
-  ];
+  if (!view) {
+    throw new Error('smolpm mixed install did not return a view');
+  }
 
   try {
-    await spawnSafeAsync(yarn, ['--no-default-rc', 'add', ...flags, '--', ...packages], cwd);
-  } catch (e) {
-    logger.warn(
-      { pkg: { name, version }, error: e },
-      `error running yarn: ${e.message}. trying npm instead.`,
-    );
-    // Disallow git dependencies (requires npm 12+)
-    await spawnSafeAsync('npm', ['install', ...flags, '--allow-git=none', '--', ...packages], cwd);
+    const mountRoot = mountView(view);
+    return {
+      view,
+      mountRoot,
+      cwd: path.posix.join(mountRoot, 'node_modules', options.packageName),
+    };
+  } catch (err) {
+    await view.release();
+    throw err;
   }
 }
 
 export default async function installDependencies(
   pkg: Package,
-  cwd: string,
-  dependencies: { [key: string]: string | null }, // peerDependencies,
-): Promise<void> {
-  const logMetadata = {
-    pkg: {
-      name: pkg.name,
-      version: pkg.version,
-    },
-  };
+  installed: InstalledPackage | undefined,
+  dependencies: { [key: string]: string | null },
+): Promise<View> {
+  if (!installed) {
+    throw new Error(
+      `Cannot install dependencies for "${pkg.name}@${pkg.version}" without a session.`,
+    );
+  }
 
-  const packages = Object.keys(dependencies).map(
-    // babel-preset-expo aliases 'react-native-vector-icons' to '@expo/vector-icons'
-    (name) => `${name}${dependencies[name] ? `@${dependencies[name]}` : ''}`,
+  for (const [name, spec] of Object.entries(dependencies)) {
+    installed.deps[name] = spec || '*';
+    installed.extraDeps.add(name);
+  }
+
+  logger.info(
+    { pkg: { name: pkg.name, version: pkg.version }, dependencies },
+    `installing dependencies with smolpm: ${Object.keys(dependencies).join(', ')}`,
   );
 
-  logger.info({ ...logMetadata, dependencies }, `installing dependencies: ${packages.join(', ')}`);
-
-  const yarn = await getYarnPackagerAsync();
-
-  await installDependencyAsync(yarn, pkg.name, pkg.version, cwd, packages);
+  const next = await installAndMount(installed.deps, installed);
+  const prevView = installed.view;
+  installed.view = next.view;
+  installed.mountRoot = next.mountRoot;
+  installed.cwd = next.cwd;
+  await prevView.release();
+  return next.view;
 }

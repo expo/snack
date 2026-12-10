@@ -30,6 +30,7 @@ WORKDIR /app
 # Copy "package.json"-only repository
 COPY --from=scoper /app/out/json .
 COPY --from=scoper /app/out/yarn.lock .
+COPY --from=scoper /app/out/full/snackager/vendor ./snackager/vendor
 # Install dependencies
 RUN yarn install --frozen-lockfile --ignore-scripts
 

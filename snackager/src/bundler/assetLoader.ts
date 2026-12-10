@@ -12,6 +12,7 @@ const size = require('image-size');
 type Config = {
   platform: string;
   root: string;
+  packageRoot?: string;
   outputPath?: string | ((path: string) => string);
   publicPath?: string | ((path: string) => string);
 };
@@ -27,7 +28,7 @@ type AssetPair = {
   content: Buffer;
 };
 
-const assetLoader: RawLoaderDefinitionFunction = async function (this) {
+const assetLoader: RawLoaderDefinitionFunction = async function (this, content) {
   this.cacheable();
 
   const config: Config = this.getOptions() as any;
@@ -36,13 +37,17 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this) {
   let info: ImageSize | null = null;
 
   try {
-    info = size(filepath);
+    info = size(Buffer.isBuffer(content) ? content : Buffer.from(content));
   } catch {
     // Asset is not an image
   }
 
   const dirname = path.dirname(filepath);
-  const url = path.relative(config.root, dirname);
+  const packageRoot = config.packageRoot ?? config.root;
+  const url =
+    dirname === packageRoot || dirname.startsWith(`${packageRoot}${path.sep}`)
+      ? path.relative(packageRoot, dirname)
+      : path.relative(config.root, dirname);
   const type = path.extname(filepath).replace(/^\./, '');
   const suffix = `(@\\d+(\\.\\d+)?x)?(\\.(${config.platform}|native))?\\.${type}$`;
   const filename = path.basename(filepath).replace(new RegExp(suffix), '');

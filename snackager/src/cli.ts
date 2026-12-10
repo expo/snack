@@ -1,10 +1,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import util from 'util';
 
 import logger, { setLogFormat } from './logger';
-import fetchAndExtract from './utils/fetchAndExtract';
 import fetchMetadata from './utils/fetchMetadata';
 import findVersion from './utils/findVersion';
 import getBundleInfo from './utils/getBundleInfo';
@@ -12,9 +10,6 @@ import installPackage from './utils/installPackage';
 import packageBundle from './utils/packageBundle';
 import parseRequest from './utils/parseRequest';
 import resolveDependencies from './utils/resolveDependencies';
-
-// TODO: replace rimraf with fs.rm once node 14.40 lands
-const rimraf = util.promisify(require('rimraf'));
 
 // Disable the Google log-style format when using the CLI, so the bunyan formatter
 // can be used, e.g. "yarn bundle expo-auth-session | ./node_modules/.bin/bunyan"
@@ -43,12 +38,11 @@ async function main(): Promise<void> {
   );
 
   const workdir = path.join(fs.realpathSync(os.tmpdir()), qualified);
-  const cwd = path.join(workdir, 'package');
 
   logger.info(`output will be written to ${workdir}`);
 
   try {
-    await rimraf(workdir);
+    await fs.promises.rm(workdir, { recursive: true, force: true });
   } catch {}
 
   fs.mkdirSync(workdir, { recursive: true });
@@ -57,17 +51,21 @@ async function main(): Promise<void> {
   const { version, isLatest } = findVersion(qualified, meta, tag);
   const { pkg, dependencies } = resolveDependencies(meta, version, isLatest, deep);
 
-  await fetchAndExtract(pkg, workdir);
-  await installPackage(cwd);
+  const installed = await installPackage(pkg);
 
-  const files = await packageBundle({
-    pkg,
-    cwd,
-    platforms,
-    base: 'nonsense', // TODO find out if this is actually a problem?
-    deep,
-    externalDependencies: dependencies,
-  });
+  let files: Awaited<ReturnType<typeof packageBundle>>;
+  try {
+    files = await packageBundle({
+      pkg,
+      platforms,
+      base: 'nonsense', // TODO find out if this is actually a problem?
+      deep,
+      externalDependencies: dependencies,
+      installed,
+    });
+  } finally {
+    await installed.view.release();
+  }
 
   logger.info({ pkg }, 'writing files');
   Object.keys(files).forEach((platform) => {
