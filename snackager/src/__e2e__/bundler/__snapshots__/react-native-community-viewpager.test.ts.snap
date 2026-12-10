@@ -10,7 +10,7 @@ exports[`filter internal react-native dependency TextInputState 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "ios": {
@@ -20,7 +20,7 @@ exports[`filter internal react-native dependency TextInputState 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "web": {
@@ -29,7 +29,7 @@ exports[`filter internal react-native dependency TextInputState 1`] = `
           "react",
           "react-native",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
   },

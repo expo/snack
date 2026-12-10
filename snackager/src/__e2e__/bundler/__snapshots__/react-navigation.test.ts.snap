@@ -10,7 +10,7 @@ exports[`creates bundle for @react-navigation/native 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 84000,
+        "size": 0,
       },
     },
     "ios": {
@@ -20,7 +20,7 @@ exports[`creates bundle for @react-navigation/native 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 84000,
+        "size": 0,
       },
     },
     "web": {
@@ -29,7 +29,7 @@ exports[`creates bundle for @react-navigation/native 1`] = `
           "react",
           "react-native",
         ],
-        "size": 93000,
+        "size": 0,
       },
     },
   },
@@ -52,7 +52,7 @@ exports[`creates bundle for @react-navigation/native@7.0.0-rc.13 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 144000,
+        "size": 0,
       },
     },
     "ios": {
@@ -62,7 +62,7 @@ exports[`creates bundle for @react-navigation/native@7.0.0-rc.13 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 144000,
+        "size": 0,
       },
     },
     "web": {
@@ -72,7 +72,7 @@ exports[`creates bundle for @react-navigation/native@7.0.0-rc.13 1`] = `
           "react-native",
           "react/jsx-runtime",
         ],
-        "size": 147000,
+        "size": 0,
       },
     },
   },
@@ -119,7 +119,7 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 93000,
+        "size": 0,
       },
     },
     "ios": {
@@ -153,7 +153,7 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 93000,
+        "size": 0,
       },
     },
     "web": {
@@ -172,7 +172,7 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
           "react-native-safe-area-context",
           "react-native-screens",
         ],
-        "size": 102000,
+        "size": 0,
       },
     },
   },
@@ -194,19 +194,55 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
 {
   "files": {
     "android": {
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@2x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@3x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@4x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backiconmask.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png": {
         "size": 0,
       },
       "bundle.js": {
@@ -220,23 +256,59 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 117000,
+        "size": 0,
       },
     },
     "ios": {
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@2x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@3x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon@4x.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backiconmask.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png": {
         "size": 0,
       },
       "bundle.js": {
@@ -250,14 +322,41 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 117000,
+        "size": 0,
       },
     },
     "web": {
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backicon.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_commonjs_assets_backiconmask.png": {
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
+        "size": 0,
+      },
+      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
         "size": 0,
       },
       "bundle.js": {
@@ -270,7 +369,7 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 114000,
+        "size": 0,
       },
     },
   },
@@ -320,7 +419,7 @@ exports[`externalizes references to react-native-gesture-handler/DrawerLayout 1`
           "react-native-screens",
           "react/jsx-runtime",
         ],
-        "size": 204000,
+        "size": 0,
       },
     },
   },

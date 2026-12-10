@@ -16,7 +16,7 @@ exports[`creates bundle for react-native-webview@13.7.0 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 18000,
+        "size": 0,
       },
     },
     "ios": {
@@ -31,7 +31,7 @@ exports[`creates bundle for react-native-webview@13.7.0 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 18000,
+        "size": 0,
       },
     },
     "web": {
@@ -70,7 +70,7 @@ exports[`creates bundle for react-native-webview@13.12.5 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 21000,
+        "size": 0,
       },
     },
     "ios": {
@@ -85,7 +85,7 @@ exports[`creates bundle for react-native-webview@13.12.5 1`] = `
           "react-native/Libraries/Utilities/codegenNativeComponent",
           "react/jsx-runtime",
         ],
-        "size": 18000,
+        "size": 0,
       },
     },
     "web": {

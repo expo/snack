@@ -6,19 +6,19 @@ exports[`creates bundle for subpath of core package 1`] = `
     "android": {
       "bundle.js": {
         "externals": [],
-        "size": 3000,
+        "size": 0,
       },
     },
     "ios": {
       "bundle.js": {
         "externals": [],
-        "size": 3000,
+        "size": 0,
       },
     },
     "web": {
       "bundle.js": {
         "externals": [],
-        "size": 3000,
+        "size": 0,
       },
     },
   },

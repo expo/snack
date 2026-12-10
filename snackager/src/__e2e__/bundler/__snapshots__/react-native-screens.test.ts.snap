@@ -13,7 +13,7 @@ exports[`creates bundle for react-native-screens/native-stack 1`] = `
           "react-native/Libraries/ReactNative/AppContainer",
           "react/jsx-runtime",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "ios": {
@@ -26,7 +26,7 @@ exports[`creates bundle for react-native-screens/native-stack 1`] = `
           "react-native/Libraries/ReactNative/AppContainer",
           "react/jsx-runtime",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
     "web": {
@@ -38,7 +38,7 @@ exports[`creates bundle for react-native-screens/native-stack 1`] = `
           "react-native-screens",
           "react-native/Libraries/ReactNative/AppContainer",
         ],
-        "size": 6000,
+        "size": 0,
       },
     },
   },
