@@ -12375,9 +12375,9 @@ slice-ansi@^3.0.0:
     astral-regex "^2.0.0"
     is-fullwidth-code-point "^3.0.0"
 
-"smolpm@file:./snackager/vendor/smolpm-0.0.0-fa580e9.tgz":
+"smolpm@file:./snackager/vendor/smolpm-0.0.0-ce64b1d.tgz":
   version "0.0.0"
-  resolved "file:./snackager/vendor/smolpm-0.0.0-fa580e9.tgz#14b16f2b114efb9a025acf513f309e9ee1a71f77"
+  resolved "file:./snackager/vendor/smolpm-0.0.0-ce64b1d.tgz#1c0b5ecaa96b4a5bdf54814dd2ebec475b919a83"
   dependencies:
     fetch-nodeshim "^0.4.12"
     multitars "^1.0.5"
