@@ -90,11 +90,15 @@ export default ({
                   {
                     // Disable the implicit plugin-transform-runtime and add ourselves in the plugins list
                     enableBabelRuntime: false,
+                    // Disable the outdated codegen plugin and add a newer version ourselves in the plugins list
+                    disableStaticViewConfigsCodegen: true,
                   },
                 ],
               ],
               plugins: [
                 RewriteImportsPlugin,
+                // Generates static view configs for `codegenNativeComponent` specs, and supports newer syntax like `CodegenTypes.Float`
+                require.resolve('@react-native/babel-plugin-codegen'),
                 // Allows parsing newer Flow syntax, which is not understood by the built-in Babel flow parser
                 require.resolve('babel-plugin-syntax-hermes-parser'),
                 require.resolve('@babel/plugin-transform-export-namespace-from'),
