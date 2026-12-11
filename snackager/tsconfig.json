@@ -13,5 +13,8 @@
     "useUnknownInCatchVariables": false,
     "types": ["node", "jest"]
   },
+   "ts-node": {
+    "compilerOptions": { "allowJs": false }
+  },
   "include": ["./src"]
 }
