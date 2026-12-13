@@ -32,11 +32,11 @@ it('uploads new file to s3', async () => {
   );
 });
 
-it('logs an upload failure without throwing', async () => {
+it('propagates an upload failure', async () => {
   s3.upload.mockReturnValue({
     promise: async () => {
       throw new Error();
     },
   });
-  expect(await uploadFile('my-file', testBody)).toBeUndefined();
+  await expect(uploadFile('my-file', testBody)).rejects.toThrow();
 });
