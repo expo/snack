@@ -1,23 +1,31 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { promisify } from 'node:util';
 
 import { receiveArtifacts, type Artifact } from './artifacts';
 import { maxJobBytes, maxOutputBytes, MiB, readFrames, writeFrame } from './protocol';
 import { serveRegistry } from './registry';
 import type { BuildJob } from './runBuild';
 
-export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Artifact[]> {
+export const sandbox = '/usr/local/gcp/bin/sandbox';
+
+export async function runWorker(
+  job: BuildJob,
+  location: 'local' | 'sandbox',
+  signal?: AbortSignal,
+): Promise<Artifact[]> {
   const input = Buffer.from(JSON.stringify(job));
   if (input.length > maxJobBytes) {
     throw new Error('Build job exceeds 1 MiB.');
   }
-  const command = workerCommand();
+  const isolated = location === 'sandbox';
+  const command = workerCommand(isolated);
   const name = 'job-' + randomUUID();
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'snackager-'));
+  const directory = isolated ? '/tmp' : await mkdtemp(path.join(os.tmpdir(), 'snackager-'));
   const environment = {
     NODE_ENV: 'production',
     SNACKAGER_WORKER: '1',
@@ -30,7 +38,16 @@ export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Ar
   const cancelled = AbortSignal.any([controller.signal, deadline, ...(signal ? [signal] : [])]);
   try {
     cancelled.throwIfAborted();
-    const child = spawn(command[0], command.slice(1), { cwd: directory, env: environment });
+    const child = isolated
+      ? spawn(sandbox, [
+          'do',
+          '--sandbox-name=' + name,
+          '--workdir=/tmp',
+          ...Object.entries(environment).map(([key, value]) => '--env=' + key + '=' + value),
+          '--',
+          ...command,
+        ])
+      : spawn(command[0], command.slice(1), { cwd: directory, env: environment });
 
     const exited = new Promise<number | null>((resolve) => {
       child.once('error', (e) => {
@@ -68,22 +85,33 @@ export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Ar
       }
       return files;
     } catch (e) {
+      const running = child.exitCode === null && child.signalCode === null;
       controller.abort(e);
       await exited;
+      if (isolated && (running || child.signalCode)) {
+        // Request-based Cloud Run instances can lose CPU as soon as the request finishes
+        await promisify(execFile)(sandbox, ['delete', '--force', name], { timeout: 5000 }).catch(
+          (failure) => {
+            console.error('Could not clean up sandbox', name, failure.message);
+          },
+        );
+      }
       throw cancelled.reason;
     } finally {
       cancelled.removeEventListener('abort', stop);
     }
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    if (!isolated) {
+      await rm(directory, { recursive: true, force: true });
+    }
   }
 }
 
-function workerCommand(): string[] {
+function workerCommand(isolated: boolean): string[] {
   const entry = path.join(__dirname, 'worker.js');
   switch (process.env.SNACKAGER_BUILD_RUNTIME ?? 'bun') {
     case 'node':
-      if (!process.versions.bun) {
+      if (!isolated && !process.versions.bun) {
         return [process.execPath, '--openssl-legacy-provider', entry];
       }
       break;
@@ -96,5 +124,5 @@ function workerCommand(): string[] {
     case 'aot':
       return [path.join(__dirname, 'snackager-build')];
   }
-  throw new Error('Invalid build runtime for the local worker. Check SNACKAGER_BUILD_RUNTIME.');
+  throw new Error('Invalid build runtime. Choose bun or aot for the builder.');
 }

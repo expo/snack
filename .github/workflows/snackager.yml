@@ -132,6 +132,10 @@ jobs:
         env:
           SKAFFOLD_PUSH_IMAGE: 'true'
 
+      - name: Record image for the Cloud Run rollout
+        working-directory: ./
+        run: jq -r '.builds[].tag' snackager/build.json >> "$GITHUB_STEP_SUMMARY"
+
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"
         working-directory: snackager/k8s/staging
@@ -178,6 +182,10 @@ jobs:
         env:
           ENVIRONMENT: production
           SKAFFOLD_PUSH_IMAGE: 'true'
+
+      - name: Record image for the Cloud Run rollout
+        working-directory: ./
+        run: jq -r '.builds[].tag' snackager/build.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"
