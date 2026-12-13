@@ -1,11 +1,9 @@
+import { expect, it, mock } from 'bun:test';
+
 import { s3 } from '../../external/__mocks__/aws';
-import addS3Redirect from '../addS3Redirect';
 
-jest.mock('../../config', () => ({ s3: { bucket: 'bucket' } }));
-
-afterEach(() => {
-  s3.putObject.mockClear();
-});
+mock.module('../../config', () => ({ default: { s3: { bucket: 'bucket' } } }));
+const { default: addS3Redirect }: typeof import('../addS3Redirect') = require('../addS3Redirect');
 
 it('stores new s3 website redirect', async () => {
   s3.putObject.mockReturnValue({
@@ -18,7 +16,7 @@ it('stores new s3 website redirect', async () => {
     ETag: '"6805f2cfc46c0f04559748bb039d69ae"',
     VersionId: 'tpf3zF08nBplQK1XLOefGskR7mGDwcDk',
   });
-  expect(s3.putObject).toBeCalledWith(
+  expect(s3.putObject).toHaveBeenCalledWith(
     expect.objectContaining({
       ACL: 'public-read',
       Body: '',
@@ -29,7 +27,7 @@ it('stores new s3 website redirect', async () => {
   );
 });
 
-it('doesnt throw on error', async () => {
+it('returns undefined on redirect failure', async () => {
   s3.putObject.mockReturnValue({
     promise: async () => {
       throw new Error();

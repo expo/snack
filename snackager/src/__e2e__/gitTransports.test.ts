@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { getLatestHash } from '../utils/clone';
 
 it.each([

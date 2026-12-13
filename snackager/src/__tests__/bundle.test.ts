@@ -1,78 +1,54 @@
-import supertest from 'supertest';
+import { expect, it, mock } from 'bun:test';
+import type { Request, Response } from 'express';
 
-import createApp from '../app';
 import { PackageNotFoundError, UnbundleablePackageError } from '../errors';
-import * as servePackageModule from '../utils/servePackage';
 
-jest.mock('../utils/servePackage');
+const servePackage = mock();
+const captureException = mock();
+mock.module('../utils/servePackage', () => ({ default: servePackage }));
+mock.module('../config', () => ({ default: { sentry: { dsn: 'https://example.com' } } }));
+mock.module('raven', () => ({ default: { captureException } }));
 
-const mockedServePackage = servePackageModule.default as jest.MockedFunction<
-  typeof servePackageModule.default
->;
+const { default: bundle }: typeof import('../bundle') = require('../bundle');
 
-function request(): supertest.SuperTest<supertest.Test> {
-  return supertest(createApp());
-}
+it.each([
+  {
+    error: new PackageNotFoundError('Package "nonexistent" not found in the registry'),
+    status: 404,
+    hint: 'Verify the package name and version',
+  },
+  {
+    error: new UnbundleablePackageError('Cannot resolve module crypto'),
+    status: 422,
+    hint: 'cannot be bundled for the Snack runtime',
+  },
+])(
+  'returns $status with guidance and skips Sentry for $error.name',
+  async ({ error, status, hint }) => {
+    const response = await requestWithFailure(error);
+    expect(response.status).toHaveBeenCalledWith(status);
+    expect(response.end).toHaveBeenCalledWith(expect.stringContaining(error.message));
+    expect(response.end).toHaveBeenCalledWith(expect.stringContaining(hint));
+    expect(captureException).not.toHaveBeenCalled();
+  },
+);
 
-describe('/bundle/', () => {
-  it('returns 404 for PackageNotFoundError', async () => {
-    mockedServePackage.mockRejectedValue(
-      new PackageNotFoundError('Package "nonexistent" not found in the registry'),
-    );
-
-    const response = await request().get('/bundle/nonexistent@1.0.0?platforms=ios');
-
-    expect(response.status).toBe(404);
-    expect(response.text).toContain('not found in the registry');
-    expect(response.text).toContain('Verify the package name and version');
-  });
-
-  it('returns 422 for UnbundleablePackageError', async () => {
-    mockedServePackage.mockRejectedValue(
-      new UnbundleablePackageError(
-        'Cannot resolve module crypto after installing it as a dependency',
-      ),
-    );
-
-    const response = await request().get('/bundle/bcrypt@5.1.1?platforms=ios');
-
-    expect(response.status).toBe(422);
-    expect(response.text).toContain('Cannot resolve module crypto');
-    expect(response.text).toContain('cannot be bundled for the Snack runtime');
-  });
-
-  it('returns 500 for unexpected errors', async () => {
-    mockedServePackage.mockRejectedValue(new Error('ENOENT: no such file or directory'));
-
-    const response = await request().get('/bundle/some-package@1.0.0?platforms=ios');
-
-    expect(response.status).toBe(500);
-    expect(response.text).toContain('ENOENT');
-  });
-
-  it('does not report PackageNotFoundError to Sentry', async () => {
-    const raven = require('raven');
-    jest.spyOn(raven, 'captureException');
-
-    mockedServePackage.mockRejectedValue(
-      new PackageNotFoundError('Package "nonexistent" not found in the registry'),
-    );
-
-    await request().get('/bundle/nonexistent@1.0.0?platforms=ios');
-
-    expect(raven.captureException).not.toHaveBeenCalled();
-  });
-
-  it('does not report UnbundleablePackageError to Sentry', async () => {
-    const raven = require('raven');
-    jest.spyOn(raven, 'captureException');
-
-    mockedServePackage.mockRejectedValue(
-      new UnbundleablePackageError('Cannot resolve module crypto'),
-    );
-
-    await request().get('/bundle/bcrypt@5.1.1?platforms=ios');
-
-    expect(raven.captureException).not.toHaveBeenCalled();
-  });
+it('reports unexpected errors to Sentry and returns 500', async () => {
+  const failure = new Error('ENOENT: no such file or directory');
+  const response = await requestWithFailure(failure);
+  expect(response.status).toHaveBeenCalledWith(500);
+  expect(response.end).toHaveBeenCalledWith(failure.message);
+  expect(captureException).toHaveBeenCalledWith(failure);
 });
+
+async function requestWithFailure(
+  error: Error,
+): Promise<{ status: ReturnType<typeof mock>; end: ReturnType<typeof mock> }> {
+  servePackage.mockRejectedValueOnce(error);
+  const response = { status: mock(), end: mock() };
+  await bundle(
+    { url: '/bundle/fixture@1.0.0?platforms=ios' } as Request,
+    response as unknown as Response,
+  );
+  return response;
+}

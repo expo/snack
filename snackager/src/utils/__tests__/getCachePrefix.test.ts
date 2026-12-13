@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import getCachePrefix from '../../cache-busting';
 
 it('returns only global cache prefix for unlisted package', () => {

@@ -1,9 +1,12 @@
+import { expect, it, mock } from 'bun:test';
+
+mock.module('aws-sdk', () => ({ S3: mock() }));
+
 const { privatizeGitImportCache } = require('../../../scripts/privatizeGitImportCache');
 
 function createClient() {
   return {
-    listObjectVersions: jest
-      .fn()
+    listObjectVersions: mock()
       .mockReturnValueOnce({
         promise: async () => ({
           Versions: [{ Key: 'legacy-import', VersionId: 'old' }],
@@ -21,13 +24,13 @@ function createClient() {
           IsTruncated: false,
         }),
       }),
-    putObjectAcl: jest.fn(() => ({ promise: async () => ({}) })),
+    putObjectAcl: mock((_options: object) => ({ promise: async () => ({}) })),
   };
 }
 
-it.each([false, true])('paginates import ACL changes with apply=%s', async (apply) => {
+it.each([false, true])('paginates import ACL changes with apply=%p', async (apply) => {
   const client = createClient();
-  expect(await privatizeGitImportCache(client, 'imports', apply, jest.fn())).toBe(3);
+  expect(await privatizeGitImportCache(client, 'imports', apply, mock())).toBe(3);
   expect(client.listObjectVersions).toHaveBeenLastCalledWith({
     Bucket: 'imports',
     KeyMarker: 'legacy-import',
@@ -51,7 +54,7 @@ it('stops when an ACL change fails', async () => {
       throw new Error('Access denied');
     },
   });
-  await expect(privatizeGitImportCache(client, 'imports', true, jest.fn())).rejects.toThrow(
+  await expect(privatizeGitImportCache(client, 'imports', true, mock())).rejects.toThrow(
     'Access denied',
   );
   expect(client.listObjectVersions).toHaveBeenCalledTimes(1);
@@ -72,7 +75,7 @@ it('continues past pages containing only delete markers', async () => {
     .mockReturnValueOnce({
       promise: async () => ({ Versions: [{ Key: 'legacy-import', VersionId: 'old' }] }),
     });
-  expect(await privatizeGitImportCache(client, 'imports', true, jest.fn())).toBe(1);
+  expect(await privatizeGitImportCache(client, 'imports', true, mock())).toBe(1);
   expect(client.putObjectAcl).toHaveBeenCalledTimes(1);
   expect(client.putObjectAcl).toHaveBeenCalledWith({
     Bucket: 'imports',

@@ -1,4 +1,4 @@
-import path from 'path';
+import { registry, tmpdir } from './builder/settings';
 
 type Config = {
   port: number;
@@ -35,9 +35,9 @@ function env(varName: string, testValue?: string): string {
 }
 
 const config: Config = {
-  registry: 'https://registry.yarnpkg.com',
+  registry,
   port: parseInt(process.env.PORT ?? '3012', 10),
-  tmpdir: path.join(process.env.TMPDIR ?? '/tmp', 'snackager'),
+  tmpdir,
   url: env('IMPORT_SERVER_URL'),
   redis: {
     url: env('REDIS_URL'),

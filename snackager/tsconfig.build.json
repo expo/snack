@@ -2,12 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "types": ["node"],
     "sourceMap": true,
     "outDir": "build",
     "rootDir": "./src"
   },
   "exclude": [
     "**/__fixtures__",
+    "**/__e2e__",
     "**/__integration-tests__",
     "**/__mocks__",
     "**/__tests__"

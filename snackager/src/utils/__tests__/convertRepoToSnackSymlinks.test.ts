@@ -1,14 +1,10 @@
+import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { cacheObj } from '../cacheSnackObj';
-import { clone, getLatestHash, getLatestCommitDate } from '../clone';
+import { cacheObj, clone, getLatestHash, getLatestCommitDate } from './helpers/git';
 import { getGitSnackObj } from '../convertRepoToSnack';
-
-jest.mock('../cacheSnackObj');
-jest.mock('../clone');
-jest.mock('snack-sdk', () => ({ Snack: jest.fn() }), { virtual: true });
 
 let root: string;
 let outside: string;
@@ -16,20 +12,20 @@ const commit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const mkdtemp = fs.promises.mkdtemp;
 
 beforeEach(() => {
-  jest.clearAllMocks();
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-symlinks-'));
   outside = path.join(root, 'outside');
   fs.mkdirSync(outside);
   fs.writeFileSync(path.join(outside, 'package.json'), '{"dependencies":{"expo":"~50.0.20"}}');
   fs.writeFileSync(path.join(outside, 'private.js'), 'dummy private server data');
-  jest
-    .spyOn(fs.promises, 'mkdtemp')
-    .mockImplementation(() =>
-      mkdtemp(path.join(root, 'import-')).then((dirname) => path.relative(process.cwd(), dirname)),
-    );
-  jest.mocked(getLatestHash).mockResolvedValue(commit);
-  jest.mocked(getLatestCommitDate).mockResolvedValue('Wed Jan 1 12:00:00 2020 +0000');
-  jest.mocked(clone).mockImplementation(async (_repo, _branch, _hash, dirname) => {
+  spyOn<{ mkdtemp(prefix: string): Promise<string> }, 'mkdtemp'>(
+    fs.promises,
+    'mkdtemp',
+  ).mockImplementation(() =>
+    mkdtemp(path.join(root, 'import-')).then((dirname) => path.relative(process.cwd(), dirname)),
+  );
+  getLatestHash.mockResolvedValue(commit);
+  getLatestCommitDate.mockResolvedValue('Wed Jan 1 12:00:00 2020 +0000');
+  clone.mockImplementation(async (_repo, _branch, _hash, dirname) => {
     fs.mkdirSync(dirname, { recursive: true });
     fs.writeFileSync(path.join(dirname, 'package.json'), '{"dependencies":{"expo":"~50.0.20"}}');
     fs.writeFileSync(path.join(dirname, 'App.js'), 'export default 42;');
@@ -37,13 +33,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-function addToClone(create: (dirname: string) => void) {
-  const original = jest.mocked(clone).getMockImplementation()!;
-  jest.mocked(clone).mockImplementation(async (...args) => {
+function addToClone(create: (dirname: string) => void): void {
+  const original = clone.getMockImplementation()!;
+  clone.mockImplementation(async (...args) => {
     await original(...args);
     create(args[3]);
   });

@@ -11,7 +11,7 @@
     "noFallthroughCasesInSwitch": true,
     "resolveJsonModule": true,
     "useUnknownInCatchVariables": false,
-    "types": ["node", "jest"]
+    "types": ["node", "bun-types"]
   },
    "ts-node": {
     "compilerOptions": { "allowJs": false }

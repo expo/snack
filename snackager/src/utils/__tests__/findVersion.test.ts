@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { Metadata } from '../../types';
 import findVersion from '../findVersion';
 

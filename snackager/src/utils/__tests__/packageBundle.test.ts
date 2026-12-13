@@ -1,66 +1,14 @@
-import fetch from 'node-fetch';
+import { expect, it, mock } from 'bun:test';
 
-import { getBundledVersionAsync } from '../packageBundle';
+const fetch = mock();
+mock.module('node-fetch', () => ({ default: fetch }));
+const { getBundledVersionAsync }: typeof import('../packageBundle') = require('../packageBundle');
 
-const { Response } = jest.requireActual('node-fetch');
-
-jest.mock('node-fetch');
-
-describe(getBundledVersionAsync, () => {
-  it('should resolve the version from bundledNativeModules', async () => {
-    const mockFetch = fetch as jest.MockedFunction<typeof fetch>;
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: [
-            {
-              createdAt: '2023-05-08T23:17:04.269Z',
-              id: '7bdedbb0-b80c-4915-a0b5-449178a2f3b9',
-              npmPackage: 'expo-modules-core',
-              sdkVersion: '49.0.0',
-              updatedAt: '2023-05-08T23:17:04.269Z',
-              versionRange: '~1.5.10',
-            },
-          ],
-        }),
-      ),
-    );
-    const version = await getBundledVersionAsync('expo-modules-core', '49.0.0');
-    expect(version).toBe('~1.5.10');
-  });
-
-  it('should return null when no sdkVersion matched', async () => {
-    const mockFetch = fetch as jest.MockedFunction<typeof fetch>;
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: [],
-        }),
-      ),
-    );
-    const version = await getBundledVersionAsync('expo-modules-core', '999.999.999');
-    expect(version).toBe(null);
-  });
-
-  it('should return null when no bundledNativeModules matched', async () => {
-    const mockFetch = fetch as jest.MockedFunction<typeof fetch>;
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: [
-            {
-              createdAt: '2023-05-08T23:17:04.269Z',
-              id: '7bdedbb0-b80c-4915-a0b5-449178a2f3b9',
-              npmPackage: 'expo-modules-core',
-              sdkVersion: '49.0.0',
-              updatedAt: '2023-05-08T23:17:04.269Z',
-              versionRange: '~1.5.10',
-            },
-          ],
-        }),
-      ),
-    );
-    const version = await getBundledVersionAsync('expo-modules-extra', '999.999.999');
-    expect(version).toBe(null);
-  });
+it('resolves a native module version only when the SDK lists the package', async () => {
+  const version = { npmPackage: 'expo-modules-core', versionRange: '~1.5.10' };
+  fetch.mockImplementation(async () => Response.json({ data: [version] }));
+  expect(await getBundledVersionAsync('expo-modules-core', '49.0.0')).toBe('~1.5.10');
+  expect(await getBundledVersionAsync('expo-modules-extra', '49.0.0')).toBeNull();
+  fetch.mockResolvedValueOnce(Response.json({ data: [] }));
+  expect(await getBundledVersionAsync('expo-modules-core', '999.999.999')).toBeNull();
 });

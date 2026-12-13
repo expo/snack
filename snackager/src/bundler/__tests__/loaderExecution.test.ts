@@ -1,50 +1,52 @@
+import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import fs from 'fs';
+import process from 'node:process';
 import os from 'os';
 import path from 'path';
-import process from 'process';
 import { pathToFileURL } from 'url';
 import webpack from 'webpack';
 
-import installDependencies from '../../utils/installDependencies';
-import packageBundle from '../../utils/packageBundle';
 import RestrictLoadersPlugin from '../RestrictLoadersPlugin';
 import makeConfig from '../makeConfig';
 
-jest.mock('../../utils/installDependencies');
-jest.mock('node-fetch');
+const installDependencies = mock();
+mock.module('../../utils/installDependencies', () => ({ default: installDependencies }));
+const {
+  default: packageBundle,
+}: typeof import('../../utils/packageBundle') = require('../../utils/packageBundle');
 
 let root: string;
 const executionEvent = 'snackager:test:untrusted-execution';
-const recordExecution = jest.fn();
+const recordExecution = mock();
 
-it.each(['', '!', '-!', '!!'])(
-  'rejects the %s inline-loader prefix through packageBundle',
-  async (prefix) => {
-    writeFixtureFile(
-      'index.js',
-      `module.exports = require(${JSON.stringify(`${prefix}./loader.js!./input.js`)});`,
-    );
-    await expect(bundleFixturePackage()).rejects.toThrow(
-      'Package-supplied Webpack loaders are not supported',
-    );
-    expect(recordExecution).not.toHaveBeenCalled();
-    expect(installDependencies).not.toHaveBeenCalled();
-  },
-);
-
-it.each<[string, () => string]>([
-  ['absolute', () => `require(${JSON.stringify(`${path.join(root, 'loader.js')}!./input.js`)})`],
-  ['options', () => 'require("./loader.js?value=1!./input.js")'],
-  ['matchResource', () => 'require("./virtual.js!=!./loader.js!./input.js")'],
-  ['dynamic import', () => 'import("./loader.js!./input.js")'],
-  ['context', () => 'require.context("!!./loader.js!./context", false, /\\.js$/)'],
-  ['disable loaders', () => 'require("!!./input.js")'],
-])('rejects %s requests before executing loaders', async (_description, createImportExpression) => {
-  writeFixtureFile('index.js', `module.exports = ${createImportExpression()};`);
+it('rejects each form of inline loader before it can run', async () => {
+  const requests = {
+    inline: 'require("./loader.js!./input.js")',
+    bang: 'require("!./loader.js!./input.js")',
+    dashBang: 'require("-!./loader.js!./input.js")',
+    doubleBang: 'require("!!./loader.js!./input.js")',
+    absolute: `require(${JSON.stringify(path.join(root, 'loader.js') + '!./input.js')})`,
+    options: 'require("./loader.js?value=1!./input.js")',
+    matchResource: 'require("./virtual.js!=!./loader.js!./input.js")',
+    dynamic: 'import("./loader.js!./input.js")',
+    context: 'require.context("!!./loader.js!./context", false, /\\.js$/)',
+    disable: 'require("!!./input.js")',
+    trusted: `require(${JSON.stringify(
+      '!!' + require.resolve('babel-loader') + '?{}!./input.js',
+    )})`,
+  };
   writeFixtureFile('context/value.js', 'module.exports = 42;');
-  await expect(bundleFixturePackage()).rejects.toThrow(
-    'Package-supplied Webpack loaders are not supported',
-  );
+  // Give each form its own module so one rejection cannot hide a missed case
+  for (const [name, expression] of Object.entries(requests)) {
+    writeFixtureFile(name + '.js', 'module.exports = ' + expression + ';');
+  }
+  const modules = Object.keys(requests).map((name) => './' + name + '.js');
+  writeFixtureFile('index.js', modules.map((name) => `require("${name}");`).join('\n'));
+  const errors = await compileFixtureEntry('./index.js');
+  expect(errors.map((e) => e.moduleName).sort()).toEqual(modules.sort());
+  for (const error of errors) {
+    expect(error.message).toContain('Package-supplied Webpack loaders are not supported');
+  }
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
@@ -62,11 +64,12 @@ it('rejects a loader in a bundled nested dependency on all platforms', async () 
     'Package-supplied Webpack loaders are not supported',
   );
   expect(recordExecution).not.toHaveBeenCalled();
+  expect(installDependencies).not.toHaveBeenCalled();
 });
 
 it('rejects inline loaders in an entry request', async () => {
   const errors = await compileFixtureEntry('!!./loader.js!./input.js');
-  expect(errors?.[0].message).toContain('Package-supplied Webpack loaders are not supported');
+  expect(errors[0].message).toContain('Package-supplied Webpack loaders are not supported');
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
@@ -77,7 +80,7 @@ it('rejects a configured loader substituted during resolution', async () => {
       alias: { [require.resolve('babel-loader')]: path.join(root, 'loader.js') },
     };
   });
-  expect(errors?.[0].message).toContain('Package-supplied Webpack loaders are not supported');
+  expect(errors[0].message).toContain('Package-supplied Webpack loaders are not supported');
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
@@ -98,18 +101,21 @@ it('bundles TypeScript and assets with the configured loaders on all platforms',
   writePackageManifest({ main: 'index.ts' });
   writeFixtureFile(
     'index.ts',
-    'const value: number = 42; module.exports = { value, font: require("./font.ttf") };',
+    'const value: number = 42; module.exports = { value, font: require("./font.ttf"), bold: require("./bold.ttf") };',
   );
   writeFixtureFile('font.ttf', 'fixture font');
+  const bold = Buffer.from([0, 255, 128]);
+  writeFixtureFile('bold.ttf', bold);
   const files = await bundleFixturePackage({ platforms: ['web', 'ios', 'android'] });
   for (const platform of ['web', 'ios', 'android']) {
     expect(files[platform]['bundle.js'].toString()).toContain('42');
-    expect(Object.keys(files[platform])).toContain('assets/_font.ttf');
+    expect(files[platform]['assets/_font.ttf'].toString()).toBe('fixture font');
+    expect(files[platform]['assets/_bold.ttf']).toEqual(bold);
   }
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
-it('transforms Reanimated worklets with the configured Babel plugin', async () => {
+it('uses Babel for worklets', async () => {
   writeFixtureFile('index.js', 'module.exports = function worklet() { "worklet"; return 42; };');
   const files = await bundleFixturePackage({
     externalDependencies: { 'react-native-reanimated': '*' },
@@ -135,14 +141,6 @@ it('rejects loader syntax introduced by resolving the package entry filename', a
     'Package-supplied Webpack loaders are not supported',
   );
   expect(recordExecution).not.toHaveBeenCalled();
-});
-
-it('rejects package-controlled options even for a trusted loader', async () => {
-  const request = `!!${require.resolve('babel-loader')}?{}!./input.js`;
-  writeFixtureFile('index.js', `module.exports = require(${JSON.stringify(request)});`);
-  await expect(bundleFixturePackage()).rejects.toThrow(
-    'Package-supplied Webpack loaders are not supported',
-  );
 });
 
 it('bundles ordinary context imports and ignores package Babel configuration', async () => {
@@ -228,11 +226,16 @@ it('observes Babel configuration execution when discovery is enabled', async () 
 });
 
 beforeEach(() => {
+  // Use the worker's in-process minifier for these single-file bundles
+  process.env = {
+    ...process.env,
+    SNACKAGER_WORKER: '1',
+  };
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-loaders-')));
   process.on(executionEvent, recordExecution);
   writePackageManifest();
   writeFixtureFile('input.js', 'module.exports = 42;');
-  // Record module evaluation, pitching, and execution, across Jest/Node module contexts.
+  // Use a process event so the fixture can report loader execution across module contexts
   writeFixtureFile(
     'loader.js',
     `
@@ -244,7 +247,6 @@ beforeEach(() => {
     module.exports.pitch = function () { recordExecution('pitch'); };
   `,
   );
-  jest.clearAllMocks();
 });
 
 afterEach(() => {
@@ -252,7 +254,9 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-function bundleFixturePackage(options: Partial<Parameters<typeof packageBundle>[0]> = {}) {
+function bundleFixturePackage(
+  options: Partial<Parameters<typeof packageBundle>[0]> = {},
+): ReturnType<typeof packageBundle> {
   return packageBundle({
     pkg: { name: 'fixture', version: '1.0.0', dist: { shasum: '', tarball: '' } },
     cwd: root,
@@ -266,7 +270,7 @@ function bundleFixturePackage(options: Partial<Parameters<typeof packageBundle>[
 async function compileFixtureEntry(
   entry: string,
   configure?: (config: webpack.Configuration) => void,
-) {
+): Promise<webpack.StatsError[]> {
   const config = makeConfig({
     root,
     entry,
@@ -280,20 +284,20 @@ async function compileFixtureEntry(
     const stats = await new Promise<webpack.Stats>((resolve, reject) => {
       compiler.run((error, stats) => (error ? reject(error) : resolve(stats!)));
     });
-    return stats.toJson({ all: false, errors: true }).errors;
+    return stats.toJson({ all: false, errors: true }).errors ?? [];
   } finally {
     await new Promise<void>((resolve) => compiler.close(() => resolve()));
   }
 }
 
-function writePackageManifest(values = {}) {
+function writePackageManifest(values = {}): void {
   writeFixtureFile(
     'package.json',
     JSON.stringify({ name: 'fixture', version: '1.0.0', main: 'index.js', ...values }),
   );
 }
 
-function writeFixtureFile(name: string, contents: string) {
+function writeFixtureFile(name: string, contents: string | Buffer): void {
   const filename = path.join(root, name);
   fs.mkdirSync(path.dirname(filename), { recursive: true });
   fs.writeFileSync(filename, contents);

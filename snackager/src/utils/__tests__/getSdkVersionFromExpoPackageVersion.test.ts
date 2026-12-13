@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { getSdkVersionFromExpoPackageVersion } from '../getSdkVersionFromExpoPackageVersion';
 
 it.each(['50.0.20', '~50.0.20', '^50.0.0', '50.x', '>=50.0.0 <51.0.0', '^50.0.0 || ~50.1.0'])(

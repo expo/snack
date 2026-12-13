@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { RawLoaderDefinitionFunction } from 'webpack';
+import type { RawLoaderDefinitionFunction } from 'webpack';
 
 import AssetResolver from './AssetResolver';
 import resolvePackageFile from './resolvePackageFile';
@@ -150,5 +150,5 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
   `;
 };
 
-module.exports = assetLoader;
-module.exports.raw = true;
+export default assetLoader;
+export const raw = true;

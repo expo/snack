@@ -1,0 +1,4 @@
+[test]
+root = "src"
+pathIgnorePatterns = ["**/__e2e__/**"]
+preload = ["./src/__tests__/setup.ts"]

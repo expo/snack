@@ -1,19 +1,20 @@
-import spawnAsync from '@expo/spawn-async';
+import type spawn from '@expo/spawn-async';
+import { describe, expect, it, mock, setDefaultTimeout, spyOn } from 'bun:test';
 import FormData from 'form-data';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { SDKVersion, setSnackSDKFetch, SnackFiles } from 'snack-sdk';
 
-import { importAsync } from '../git';
+import '../external/__mocks__/aws';
+
+const spawnAsync: typeof spawn = require('@expo/spawn-async');
 
 // These fixtures use local repositories; only this test file permits the file transport.
-jest.mock('@expo/spawn-async', () => {
-  const actual = jest.requireActual('@expo/spawn-async');
+mock.module('@expo/spawn-async', () => {
   return {
-    __esModule: true,
     default: (command: string, args: string[], options: any) =>
-      actual(
+      spawnAsync(
         command,
         args,
         command === 'git' && options?.env?.GIT_ALLOW_PROTOCOL
@@ -23,6 +24,8 @@ jest.mock('@expo/spawn-async', () => {
   };
 });
 
+const { importAsync }: typeof import('../git') = require('../git');
+
 const SAVE_ID = '7777771777';
 const ASSET_URL = 'https://myuploadedasset.com/777';
 
@@ -30,38 +33,35 @@ const ASSET_URL = 'https://myuploadedasset.com/777';
 // this should type-fail when needs upgrade.
 const sdkVersion: SDKVersion = '50.0.0';
 
-jest.setTimeout(50000);
+setDefaultTimeout(50000);
 
-const mockedFetch = jest.fn(async (url: string, options: Request) => {
-  let json = {};
-  if (url.endsWith('bundledNativeModules.json')) {
-    json = {};
-  } else if (url.endsWith('/save')) {
-    // @ts-ignore Body is rewritten as json so the call scan be compared to a snapshot
-    options.body = JSON.parse(options.body);
-    json = { id: SAVE_ID };
-  } else if (url.endsWith('/uploadAsset')) {
-    json = { url: ASSET_URL };
-  }
-  return {
-    ok: true,
-    status: 200,
-    json: async () => json,
-  };
-});
+const mockedFetch = mock(
+  async (url: string, options: { headers: Record<string, string>; body: unknown }) => {
+    let json = {};
+    if (url.endsWith('bundledNativeModules.json')) {
+      json = {};
+    } else if (url.endsWith('/save')) {
+      options.body = JSON.parse(String(options.body));
+      json = { id: SAVE_ID };
+    } else if (url.endsWith('/uploadAsset')) {
+      json = { url: ASSET_URL };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => json,
+    };
+  },
+);
 
 setSnackSDKFetch(mockedFetch as unknown as typeof globalThis.fetch);
-
-beforeEach(() => {
-  mockedFetch.mockClear();
-});
 
 describe('git', () => {
   it('uses the resolved commit ID for a revision containing slashes', async () => {
     const repoPath = await createRepo({ name: 'resolved-ref', sdkVersion });
     await spawnAsync('git', ['tag', 'release/example'], { cwd: repoPath });
     const { stdout } = await spawnAsync('git', ['rev-parse', 'HEAD'], { cwd: repoPath });
-    const rename = jest.spyOn(fs.promises, 'rename');
+    const rename = spyOn(fs.promises, 'rename');
     try {
       expect(
         await importAsync({
@@ -244,7 +244,7 @@ describe('git', () => {
         branch: 'feature-b',
         noCache: true,
       }),
-    ).rejects.toThrowError('No matching commit was found.');
+    ).rejects.toThrow('No matching commit was found.');
   });
 
   it('ignores files under `node_modules`', async () => {
@@ -273,7 +273,7 @@ describe('git', () => {
     expect(mockedFetch).toHaveBeenCalledTimes(1);
 
     const requestOptions = mockedFetch.mock.calls[0][1];
-    const requestCode = (requestOptions.body as unknown as { code: SnackFiles })?.code;
+    const requestCode = (requestOptions.body as { code: SnackFiles })?.code;
 
     expect(requestCode['node_modules/some-module/index.js']).toBeUndefined();
     expect(requestCode['project/node_modules/other-module/index.js']).toBeUndefined();

@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync } from '../bundleAsync';
 
 it('compiles packages that use reanimated2', async () => {

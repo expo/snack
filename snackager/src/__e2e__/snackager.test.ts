@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync, normalizeBundleSize } from './bundleAsync';
 
 it('creates bundle for a single platform', async () => {

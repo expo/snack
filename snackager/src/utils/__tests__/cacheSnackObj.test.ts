@@ -1,8 +1,14 @@
+import { describe, expect, it, mock } from 'bun:test';
+
 import { s3 } from '../../external/__mocks__/aws';
 import { GitSnackObj } from '../../types';
-import { getCachedObj, cacheObj, removeFromCache } from '../cacheSnackObj';
 
-jest.mock('../../config', () => ({ s3: { imports_bucket: 'imports' } }));
+mock.module('../../config', () => ({ default: { s3: { imports_bucket: 'imports' } } }));
+const {
+  getCachedObj,
+  cacheObj,
+  removeFromCache,
+}: typeof import('../cacheSnackObj') = require('../cacheSnackObj');
 
 const testSnackObject: GitSnackObj = {
   date: new Date().toISOString(),
@@ -12,10 +18,6 @@ const testSnackObject: GitSnackObj = {
 };
 
 describe('cacheObj', () => {
-  afterEach(() => {
-    s3.upload.mockClear();
-  });
-
   it('stores imports privately without browser caching', async () => {
     s3.upload.mockReturnValue({
       promise: async () => ({
@@ -23,7 +25,7 @@ describe('cacheObj', () => {
       }),
     });
     expect(await cacheObj(testSnackObject, 'my-file')).toBeUndefined();
-    expect(s3.upload).toBeCalledWith(
+    expect(s3.upload).toHaveBeenCalledWith(
       expect.objectContaining({
         CacheControl: 'private, no-store',
         Body: expect.any(String),
@@ -40,17 +42,11 @@ describe('cacheObj', () => {
         throw new Error('test');
       },
     });
-    await expect(cacheObj(testSnackObject, 'my-file')).rejects.toThrowError(
-      'CacheObj failure: test',
-    );
+    await expect(cacheObj(testSnackObject, 'my-file')).rejects.toThrow('CacheObj failure: test');
   });
 });
 
 describe('getCachedObj', () => {
-  afterEach(() => {
-    s3.getObject.mockClear();
-  });
-
   it('retrieves cached file from s3', async () => {
     s3.getObject.mockReturnValue({
       promise: async () => ({
@@ -58,7 +54,7 @@ describe('getCachedObj', () => {
       }),
     });
     expect(await getCachedObj('my-file')).toHaveProperty('file.name', 'cached');
-    expect(s3.getObject).toBeCalledWith({
+    expect(s3.getObject).toHaveBeenCalledWith({
       Bucket: 'imports',
       Key: 'my-file',
     });
@@ -75,16 +71,12 @@ describe('getCachedObj', () => {
 });
 
 describe('removeFromCache', () => {
-  afterEach(() => {
-    s3.deleteObject.mockClear();
-  });
-
   it('removes cached file from s3', async () => {
     s3.deleteObject.mockReturnValue({
       promise: async () => '',
     });
     expect(await removeFromCache('my-file')).toBeUndefined();
-    expect(s3.deleteObject).toBeCalledWith(
+    expect(s3.deleteObject).toHaveBeenCalledWith(
       expect.objectContaining({
         Bucket: 'imports',
         Key: 'my-file',

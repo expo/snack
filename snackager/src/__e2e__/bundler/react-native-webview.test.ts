@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync, normalizeBundleSize } from '../bundleAsync';
 
 it('creates bundle for react-native-webview@13.7.0', async () => {
