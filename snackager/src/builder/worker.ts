@@ -1,0 +1,92 @@
+import process from 'node:process';
+import { UnsupportedSpecifierError, type Pkg, type Registry } from 'smolpm';
+
+import { buildError, describeFailure, maxJobBytes, readFrames, writeFrame } from './protocol';
+import { runBuild, type BuildJob } from './runBuild';
+import { UnsupportedVersionPackageError } from '../errors';
+
+type SerializedPackage = Omit<Pkg, 'optional'> & { optional: string[] };
+
+async function main(): Promise<void> {
+  // Keep stdout exclusively for the protocol, including while webpack runs plugins.
+  console.log = console.error;
+  console.info = console.error;
+  const frames = readFrames(process.stdin, maxJobBytes);
+  const first = await frames.next();
+  if (first.done || first.value.header.type !== 'job') {
+    throw new Error('Expected one build job on stdin.');
+  }
+  const job: BuildJob = JSON.parse(first.value.body.toString('utf8'));
+  const pending = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
+  let nextId = 0;
+
+  function request(
+    type: 'pkg' | 'tarball',
+    name: string,
+    spec: string,
+  ): ReadableStream<Uint8Array> {
+    const id = ++nextId;
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        pending.set(id, controller);
+        return writeFrame(process.stdout, { type, name, spec, id });
+      },
+      cancel() {
+        pending.delete(id);
+      },
+    });
+  }
+
+  const packages = new Map<string, Pkg>();
+  const registry: Registry = {
+    async pkg(name, spec) {
+      const pkg = (await new Response(request('pkg', name, spec)).json()) as SerializedPackage;
+      const key = pkg.name + '@' + pkg.version;
+      if (!packages.has(key)) {
+        packages.set(key, { ...pkg, optional: new Set(pkg.optional) });
+      }
+      return packages.get(key)!;
+    },
+    async tarball(pkg) {
+      return request('tarball', pkg.name, pkg.version);
+    },
+  };
+
+  async function readReplies(): Promise<never> {
+    for await (const { header, body } of frames) {
+      const id = Number(header.id);
+      const stream = pending.get(id);
+      if (!stream) {
+        continue;
+      }
+      if (header.type === 'chunk') {
+        stream.enqueue(body);
+      } else {
+        pending.delete(id);
+        if (header.type === 'end') {
+          stream.close();
+        } else {
+          stream.error(buildError(header));
+        }
+      }
+    }
+    throw new Error('The registry connection closed before the build finished.');
+  }
+
+  const files = await Promise.race([runBuild(job, registry), readReplies()]);
+  for (const { platform, path, body } of files) {
+    await writeFrame(process.stdout, { type: 'file', platform, path }, body);
+  }
+  await writeFrame(process.stdout, { type: 'done' });
+}
+
+main()
+  .catch(async (e) => {
+    const error =
+      e instanceof UnsupportedSpecifierError ? new UnsupportedVersionPackageError(e.message) : e;
+    await writeFrame(process.stdout, describeFailure(error));
+  })
+  .then(
+    () => process.exit(0),
+    () => process.exit(1),
+  );
