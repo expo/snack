@@ -98,6 +98,14 @@ it.each([
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
+it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () => {
+  process.env.SNACKAGER_NOXCTURNAL = '1';
+  writePackageManifest({ main: './entry.tsx' });
+  writeFixtureFile('entry.tsx', 'const n: number = 42; module.exports = <View title={n} />;');
+  const files = await bundleFixturePackage();
+  expect(files.web['bundle.js'].toString()).toContain('react/jsx-runtime');
+});
+
 it('keeps a failed SDK lookup retryable when resolving a missing dependency', async () => {
   writeFixtureFile('index.js', 'module.exports = require("missing-dependency");');
   await expect(bundleFixturePackage({ nativeModules: null })).rejects.toMatchObject({
@@ -132,7 +140,8 @@ it('bundles TypeScript and assets with the configured loaders on all platforms',
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
-it('uses Babel for worklets', async () => {
+it.each(['0', '1'])('uses Babel for worklets with SNACKAGER_NOXCTURNAL=%s', async (enabled) => {
+  process.env.SNACKAGER_NOXCTURNAL = enabled;
   writeFixtureFile('index.js', 'module.exports = function worklet() { "worklet"; return 42; };');
   const files = await bundleFixturePackage({
     externalDependencies: { 'react-native-reanimated': '*' },
@@ -247,6 +256,7 @@ beforeEach(() => {
   process.env = {
     ...process.env,
     SNACKAGER_WORKER: '1',
+    SNACKAGER_NOXCTURNAL: '0',
   };
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-loaders-')));
   process.on(executionEvent, recordExecution);
