@@ -69,6 +69,8 @@ COPY --from=deploy /app .
 WORKDIR /app/snackager
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+ARG compile_worker=0
+RUN if [ "$compile_worker" = 1 ]; then scripts/compile-worker.sh; fi
 
 FROM runtime AS bun-api
 ENV NODE_OPTIONS=""
