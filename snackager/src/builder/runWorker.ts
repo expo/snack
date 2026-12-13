@@ -59,6 +59,7 @@ export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Ar
       const files = await receiveArtifacts(
         serveRegistry(frames, child.stdin, cancelled),
         job.platforms,
+        'sandbox',
       );
       const code = await exited;
       cancelled.throwIfAborted();

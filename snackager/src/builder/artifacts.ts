@@ -1,20 +1,38 @@
+import process from 'node:process';
+import { promisify } from 'node:util';
+import { createGunzip, gzip } from 'node:zlib';
+
 import { buildError, type Frame, maxOutputBytes } from './protocol';
 
 export type Artifact = {
   platform: string;
   path: string;
   body: Buffer;
-  encoding: 'identity';
+  encoding: 'identity' | 'gzip';
 };
+
+const gzipAsync = promisify(gzip);
+
+export async function encodeArtifact(file: Artifact, compress: boolean): Promise<Artifact> {
+  if (compress && file.body.length && /\.(js|map)$/.test(file.path)) {
+    const body = await gzipAsync(file.body, { level: 6 });
+    if (body.length < file.body.length) {
+      return { ...file, body, encoding: 'gzip' };
+    }
+  }
+  return file;
+}
 
 // Hold all files until the sender reports success and closes the stream.
 export async function receiveArtifacts(
   frames: AsyncIterable<Frame>,
   platforms: string[],
+  source: 'sandbox' | 'builder',
 ): Promise<Artifact[]> {
   const files: Artifact[] = [];
   const paths = new Set<string>();
   let transmitted = 0;
+  let decoded = 0;
   let complete = false;
   let failure: Error | undefined;
   for await (const { header, body } of frames) {
@@ -27,6 +45,7 @@ export async function receiveArtifacts(
       continue;
     }
     const { platform, path } = header;
+    const encoding = source === 'sandbox' ? 'identity' : header.encoding;
     if (
       header.type !== 'file' ||
       typeof platform !== 'string' ||
@@ -34,7 +53,9 @@ export async function receiveArtifacts(
       typeof path !== 'string' ||
       !isSafePath(path) ||
       paths.has(platform + '/' + path) ||
-      header.encoding !== undefined
+      (source === 'sandbox' && header.encoding !== undefined) ||
+      (encoding !== 'identity' && encoding !== 'gzip') ||
+      (encoding === 'gzip' && !/\.(js|map)$/.test(path))
     ) {
       throw new Error('Invalid or duplicate build artifact.');
     }
@@ -43,7 +64,17 @@ export async function receiveArtifacts(
     if (paths.size > 2000 || transmitted > maxOutputBytes) {
       throw new Error('Build output exceeds 2,000 files or 64 MiB.');
     }
-    files.push({ platform, path, body, encoding: 'identity' });
+    const contents = encoding === 'gzip' ? createGunzip().end(body) : [body];
+    for await (const piece of contents) {
+      decoded += piece.length;
+      if (decoded > maxOutputBytes) {
+        throw new Error('Decoded build output exceeds 64 MiB.');
+      }
+    }
+    const file: Artifact = { platform, path, body, encoding };
+    files.push(
+      source === 'sandbox' ? await encodeArtifact(file, process.env.SNACKAGER_GZIP === '1') : file,
+    );
   }
 
   if (failure) {

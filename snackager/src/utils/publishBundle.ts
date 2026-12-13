@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import { gunzipSync } from 'node:zlib';
 
 import addS3Redirect from './addS3Redirect';
 import uploadFile from './uploadFile';
@@ -20,9 +21,9 @@ export async function publishBundle(
       if (local) {
         const filename = path.join(config.tmpdir, 'output', key);
         await mkdir(path.dirname(filename), { recursive: true });
-        await writeFile(filename, file.body);
+        await writeFile(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
       } else {
-        await uploadFile(key, file.body);
+        await uploadFile(key, file.body, file.encoding);
       }
     }),
   );
