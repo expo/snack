@@ -17,7 +17,7 @@ export default function findVersion(qualified: string, meta: Metadata, tag: stri
     if (semver.valid(tag)) {
       // already a valid version
       version = meta.versions[tag] ? tag : null;
-    } else if (tag in meta['dist-tags']) {
+    } else if (meta['dist-tags'] && Object.hasOwn(meta['dist-tags'], tag)) {
       // dist tag
       version = meta['dist-tags'][tag];
     } else {
