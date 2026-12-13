@@ -166,7 +166,7 @@ export default async function fetchBundle({
       deep,
       externalDependencies: peerDependencies,
       base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
-      platforms: [...new Set(unavailable)],
+      platforms: unavailable,
       nativeModules: await nativeModules(sdkVersion),
     });
     await publishBundle(files, handle, latestHandle);

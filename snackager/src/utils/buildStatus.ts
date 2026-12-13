@@ -49,7 +49,7 @@ export async function startBuild(
   // The S3 checks complete in arbitrary order, and different SDKs can resolve different dependencies
   const failureKey =
     'snackager/buildFailure/' +
-    JSON.stringify([appVersion, handle, sdkVersion, [...new Set(unavailable)].sort()]);
+    JSON.stringify([appVersion, handle, sdkVersion, [...unavailable].sort()]);
   const owner = randomUUID();
   const result = await new Promise<string[]>((resolve, reject) => {
     client.eval(
