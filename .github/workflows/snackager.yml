@@ -50,6 +50,11 @@ on:
 jobs:
   review:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379
     steps:
       - name: 🏗 Setup repository
         uses: actions/checkout@v3
@@ -62,6 +67,8 @@ jobs:
 
       - name: 🧪 Test snackager
         run: yarn test
+        env:
+          SNACKAGER_TEST_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
 
   e2e:
     # Takes a long time, best to only run this on PRs

@@ -3,6 +3,7 @@ import fs from 'fs';
 import process from 'node:process';
 import os from 'os';
 import path from 'path';
+import { UnsupportedSpecifierError } from 'smolpm';
 import { pathToFileURL } from 'url';
 import webpack from 'webpack';
 
@@ -95,6 +96,22 @@ it.each([
     'Package-supplied Webpack loaders are not supported',
   );
   expect(recordExecution).not.toHaveBeenCalled();
+});
+
+it('keeps a failed SDK lookup retryable when resolving a missing dependency', async () => {
+  writeFixtureFile('index.js', 'module.exports = require("missing-dependency");');
+  await expect(bundleFixturePackage({ nativeModules: null })).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'The SDK version lookup failed. Retry the build.',
+    retryable: true,
+  });
+});
+
+it('preserves an unsupported specifier from a dependency discovered by webpack', async () => {
+  writeFixtureFile('index.js', 'module.exports = require("missing-dependency");');
+  const failure = new UnsupportedSpecifierError('missing-dependency', 'child', 'file:./child');
+  installDependencies.mockRejectedValueOnce(failure);
+  await expect(bundleFixturePackage()).rejects.toBe(failure);
 });
 
 it('bundles TypeScript and assets with the configured loaders on all platforms', async () => {

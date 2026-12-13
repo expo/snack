@@ -11,7 +11,7 @@ export type BuildJob = {
   platforms: string[];
   externalDependencies: Record<string, string | null>;
   base: string;
-  sdkVersion?: string;
+  nativeModules?: Record<string, string> | null;
 };
 
 export async function runBuild(job: BuildJob, registry?: Registry): Promise<Artifact[]> {

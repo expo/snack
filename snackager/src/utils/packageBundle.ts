@@ -2,9 +2,9 @@ import enhancedResolve from 'enhanced-resolve';
 import fs from 'fs';
 import _ from 'lodash';
 import MemoryFS from 'memory-fs';
-import fetch from 'node-fetch';
 import path from 'path';
 import semver from 'semver';
+import { UnsupportedSpecifierError } from 'smolpm';
 import validate from 'validate-npm-package-name';
 import webpack from 'webpack';
 
@@ -13,7 +13,6 @@ import { isValidVersionSpecifier } from './resolveDependencies';
 import { isExternal } from '../bundler/externals';
 import getResolverConfig from '../bundler/getResolverConfig';
 import makeConfig from '../bundler/makeConfig';
-import config from '../config';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
 import logger from '../logger';
 import { Package } from '../types';
@@ -35,7 +34,7 @@ type Options = {
   base: string;
   externalDependencies: { [key: string]: string | null };
   platforms: string[];
-  sdkVersion?: string;
+  nativeModules?: Record<string, string> | null;
   installed?: InstalledPackage;
 };
 
@@ -101,7 +100,11 @@ async function packageBundleUnsafe({
         {},
       );
     } catch (err) {
-      throw entries.length ? entries[0].error : err;
+      const resolutionError = entries[0]?.error;
+      if (resolutionError) {
+        throw new UnbundleablePackageError(resolutionError.message, { cause: resolutionError });
+      }
+      throw err;
     }
   }
 
@@ -190,7 +193,7 @@ async function packageBundleUnsafe({
   const result = stats.toJson();
 
   if (result.errors?.length) {
-    throw new Error(result.errors.map((error) => error.message).join('\n'));
+    throw new UnbundleablePackageError(result.errors.map((error) => error.message).join('\n'));
   }
 
   logger.info({ pkg }, `bundle generated`);
@@ -242,7 +245,7 @@ export default (async function packageBundle({
   externalDependencies,
   platforms,
   base,
-  sdkVersion,
+  nativeModules,
   installed,
 }: Options): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   let externals = Object.keys(externalDependencies);
@@ -336,11 +339,10 @@ export default (async function packageBundle({
                       `Snack does not support non-semver version references, found: "${packageName}" = "${version}".`,
                     );
                   }
-                } else if (sdkVersion) {
-                  const bundledVersion = await getBundledVersionAsync(packageName, sdkVersion);
-                  if (bundledVersion != null) {
-                    version = bundledVersion;
-                  }
+                } else if (nativeModules === null) {
+                  throw new Error('The SDK version lookup failed. Retry the build.');
+                } else if (nativeModules && Object.hasOwn(nativeModules, packageName)) {
+                  version = nativeModules[packageName];
                 }
 
                 if (version === '*') {
@@ -368,7 +370,7 @@ export default (async function packageBundle({
             }
           } else {
             // Bundling failed and no "Missing modules" were found
-            throw new UnbundleablePackageError(e.message, { cause: e });
+            throw e;
           }
         } else {
           // No error.message
@@ -392,10 +394,15 @@ export default (async function packageBundle({
             )}".`,
           );
         } else {
-          throw err instanceof UnbundleablePackageError ||
-            err instanceof UnsupportedVersionPackageError
-            ? err
-            : new UnbundleablePackageError(err.message, { cause: err });
+          if (
+            err instanceof UnbundleablePackageError ||
+            err instanceof UnsupportedVersionPackageError ||
+            err instanceof UnsupportedSpecifierError
+          ) {
+            throw err;
+          }
+          // Preserve the 422 response, but retry failed SDK lookups and dependency installs sooner
+          throw new UnbundleablePackageError(err.message, { cause: err, retryable: true });
         }
       }
     }
@@ -406,18 +413,3 @@ export default (async function packageBundle({
   // does not resolve the "Missing modules" reported by the bundler.
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
 });
-
-/**
- * Get the package's recommended version based on given sdkVersion
- */
-export async function getBundledVersionAsync(
-  packageName: string,
-  sdkVersion: string,
-): Promise<string | null> {
-  const url = `${config.api.url}/v2/sdks/${sdkVersion}/native-modules`;
-  const resp = await fetch(url);
-  const bundledNativeModules = await resp.json();
-  return (
-    bundledNativeModules?.data.find((item) => item.npmPackage === packageName)?.versionRange ?? null
-  );
-}

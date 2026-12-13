@@ -24,6 +24,8 @@ yarn test bundler
 
 Run `yarn test:e2e` for end-to-end tests with local Git repositories and packages from the public registry. Run `yarn lint` to check types and lint both suites.
 
+The build status tests use a disposable Redis instance on localhost. To include them locally, set `SNACKAGER_TEST_REDIS_PORT` to its port when running `yarn test`. CI supplies the port of its Redis service. Use a dedicated test instance and keep the staging Redis proxy on a different port.
+
 ## Git import cache privacy
 
 New Git import cache objects use [S3's private default](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
