@@ -60,7 +60,7 @@ export default ({
       minimizer: [
         new TerserPlugin({
           extractComments: false,
-          // Keep minification inside the worker process
+          // The compiled worker cannot load Terser's worker script from disk
           parallel: process.env.SNACKAGER_WORKER !== '1',
         }),
       ],

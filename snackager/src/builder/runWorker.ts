@@ -92,6 +92,8 @@ function workerCommand(): string[] {
         '--no-env-file',
         entry,
       ];
+    case 'aot':
+      return [path.join(__dirname, 'snackager-build')];
   }
   throw new Error('Invalid build runtime for the local worker. Check SNACKAGER_BUILD_RUNTIME.');
 }
