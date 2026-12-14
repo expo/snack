@@ -37,7 +37,7 @@ class LogStream {
         (logFormat === 'text'
           ? `${bunyan.nameFromLevel[level].toUpperCase()}: ${msg}`
           : safeStringify(recordToWrite)) + '\n';
-      if (level <= bunyan.INFO) {
+      if (level <= bunyan.INFO && process.env.SNACKAGER_WORKER !== '1') {
         process.stdout.write(output);
       } else {
         process.stderr.write(output);

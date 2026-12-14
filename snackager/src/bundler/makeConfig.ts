@@ -60,7 +60,7 @@ export default ({
       minimizer: [
         new TerserPlugin({
           extractComments: false,
-          // Avoid starting a minifier process for each test fixture
+          // Keep minification inside the worker process
           parallel: process.env.SNACKAGER_WORKER !== '1',
         }),
       ],

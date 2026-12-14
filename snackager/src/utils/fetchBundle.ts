@@ -4,10 +4,10 @@ import path from 'node:path';
 import raven from 'raven';
 import { UnsupportedSpecifierError } from 'smolpm';
 
+import { buildPackage } from './buildClient';
 import { finishBuild, isBuildPending, startBuild } from './buildStatus';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
-import { runBuild } from '../builder/runBuild';
 import getCachePrefix from '../cache-busting';
 import config from '../config';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
@@ -161,7 +161,7 @@ export default async function fetchBundle({
 
   let failure: Error | undefined;
   try {
-    const files = await runBuild({
+    const files = await buildPackage({
       pkg,
       deep,
       externalDependencies: peerDependencies,

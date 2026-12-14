@@ -14,7 +14,7 @@ const fetchMetadata = mock();
 const buildPackage = mock();
 mock.module('node-fetch', () => ({ default: fetch }));
 mock.module('../fetchMetadata', () => ({ default: fetchMetadata }));
-mock.module('../../builder/runBuild', () => ({ runBuild: buildPackage }));
+mock.module('../buildClient', () => ({ buildPackage }));
 mock.module('../../git', () => ({ default: mock() }));
 mock.module('../../external/aws', () => ({ s3: {} }));
 
