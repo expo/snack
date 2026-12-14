@@ -23,7 +23,7 @@ export async function bundleAsync(
   packageSpec: string,
   bundlePlatforms: string[] = DEFAULT_PLATFORMS,
   includeCode?: boolean,
-  sdkVersion?: string,
+  nativeModules?: Record<string, string>,
 ): Promise<BundledPackage> {
   const { qualified, id, tag, scope, deep, platforms } = parseRequest(
     `/${packageSpec}?platforms=${bundlePlatforms.join(',')}`,
@@ -44,7 +44,7 @@ export async function bundleAsync(
       deep,
       externalDependencies: dependencies,
       installed,
-      sdkVersion,
+      nativeModules,
     });
   } finally {
     await installed.view.release();
