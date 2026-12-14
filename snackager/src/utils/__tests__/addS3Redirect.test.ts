@@ -27,11 +27,11 @@ it('stores new s3 website redirect', async () => {
   );
 });
 
-it('returns undefined on redirect failure', async () => {
+it('propagates a redirect failure', async () => {
   s3.putObject.mockReturnValue({
     promise: async () => {
       throw new Error();
     },
   });
-  expect(await addS3Redirect('from', 'to')).toBeUndefined();
+  await expect(addS3Redirect('from', 'to')).rejects.toThrow();
 });

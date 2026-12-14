@@ -4,11 +4,8 @@ import path from 'path';
 import raven from 'raven';
 import { UnsupportedSpecifierError } from 'smolpm';
 
-import addS3Redirect from './addS3Redirect';
-import { type InstalledPackage } from './installDependencies';
-import installPackage from './installPackage';
-import packageBundle from './packageBundle';
-import uploadFile from './uploadFile';
+import { publishBundle } from './publishBundle';
+import { runBuild } from '../builder/runBuild';
 import getCachePrefix from '../cache-busting';
 import config from '../config';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
@@ -209,89 +206,18 @@ export default async function fetchBundle({
     return { name: fullName, version, pending: true };
   }
 
-  let installed: InstalledPackage | undefined;
   try {
-    logger.info(logMetadata, `installing package`);
-    installed = await installPackage(pkg);
-
-    logger.info(logMetadata, 'packaging bundle');
-    const files = await packageBundle({
+    const files = await runBuild({
       pkg,
       deep,
       externalDependencies: peerDependencies,
       base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
-      platforms: unavailable,
+      platforms: [...new Set(unavailable)],
       sdkVersion,
-      installed,
     });
-
-    if (process.env.DEBUG_LOCAL_FILES) {
-      logger.info(logMetadata, 'writing files to disk');
-
-      await Promise.all(
-        Object.keys(files).map(async (platform) => {
-          const dir = path.join(config.tmpdir, 'output', `${handle}-${platform}`);
-
-          await Promise.all(
-            Object.keys(files[platform]).map(async (file) => {
-              const filename = path.join(dir, file);
-
-              await fs.promises.mkdir(path.dirname(filename), { recursive: true });
-              await fs.promises.writeFile(filename, files[platform][file] as unknown as Uint8Array);
-            }),
-          );
-
-          await fs.promises.mkdir(dir, { recursive: true });
-          await fs.promises.writeFile(path.join(dir, '.done'), '');
-        }),
-      );
-    } else {
-      logger.info(logMetadata, 'uploading files');
-      await Promise.all(
-        Object.keys(files).map(async (platform) => {
-          const promises: Promise<any>[] = Object.keys(files[platform]).map((file, i, arr) => {
-            logger.info(
-              {
-                ...logMetadata,
-                file,
-                platform,
-                current: i + 1,
-                total: arr.length,
-              },
-              `uploading artifact for platform: ${platform}`,
-            );
-            return uploadFile(`${handle}-${platform}/${file}`, files[platform][file]);
-          });
-
-          if (latestHandle) {
-            logger.info(logMetadata, `adding latest link: ${latestHandle}-${platform}`);
-            promises.push(
-              addS3Redirect(
-                `${latestHandle}-${platform}/bundle.js`,
-                `${handle}-${platform}/bundle.js`,
-              ),
-              addS3Redirect(`${latestHandle}-${platform}/.done`, `${handle}-${platform}/.done`),
-            );
-          }
-
-          await Promise.all(promises);
-
-          logger.info(
-            { ...logMetadata, platform, hash },
-            `marking platform as complete: ${platform}`,
-          );
-          await uploadFile(`${handle}-${platform}/.done`, Buffer.alloc(0));
-
-          if (latestHandle) {
-            client.set(latestCompletedVersionRedisId, version);
-          }
-
-          logger.info(
-            { ...logMetadata, platform },
-            `finished uploading artifacts for platform: ${platform}`,
-          );
-        }),
-      );
+    await publishBundle(files, handle, latestHandle);
+    if (latestHandle && !process.env.DEBUG_LOCAL_FILES) {
+      client.set(latestCompletedVersionRedisId, version);
     }
 
     logger.info(logMetadata, `marking id as finished`);
@@ -323,8 +249,6 @@ export default async function fetchBundle({
     if (config.sentry && !isClientError) {
       raven.captureException(error);
     }
-  } finally {
-    await installed?.view.release();
   }
 
   logger.info(logMetadata, `done! cleaning up`);
