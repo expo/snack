@@ -70,3 +70,15 @@ it('throws when dist-tag version is invalid', () => {
 it('throws when dist-tag or version is not found', () => {
   expect(() => findVersion(metaFixture.name, metaFixture, 'flutter')).toThrow('not found');
 });
+
+it('resolves "constructor" only when the registry defines it as a tag', () => {
+  expect(() => findVersion(metaFixture.name, metaFixture, 'constructor')).toThrow('not found');
+  const meta = {
+    ...metaFixture,
+    'dist-tags': { ...metaFixture['dist-tags'], constructor: '1.2.0' },
+  };
+  expect(findVersion(meta.name, meta, 'constructor')).toEqual({
+    version: '1.2.0',
+    isLatest: false,
+  });
+});
