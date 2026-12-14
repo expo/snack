@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync } from '../bundleAsync';
 
 it('creates bundle for @shopify/flash-list@1.2.0 without babel peer dependency', async () => {

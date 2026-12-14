@@ -1,11 +1,12 @@
 import fs from 'fs';
-import http from 'http';
 import path from 'path';
+import semver from 'semver';
+import type { Pkg, Registry } from 'smolpm';
 import { gzipSync } from 'zlib';
 
 export const BABEL_RUNTIME_VERSION = require('@babel/runtime/package.json').version as string;
 
-export type MockPackage = {
+type MockPackage = {
   version?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -51,90 +52,42 @@ function makeTgz(files: Record<string, string>): Buffer {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024, 0)]));
 }
 
-export async function serveRegistry(
-  pkgs: Record<string, MockPackage>,
-): Promise<{ url: string; close: () => Promise<void> }> {
+export function mockRegistry(packages: Record<string, MockPackage>): Registry {
   const entries: Record<string, MockPackage> = {
     '@babel/runtime': { version: BABEL_RUNTIME_VERSION },
-    ...pkgs,
+    ...packages,
   };
-  const manifests = new Map<string, { version: string; manifest: Record<string, unknown> }>();
-  const tarballs = new Map<string, Buffer>();
-
-  for (const [name, pkg] of Object.entries(entries)) {
-    const version = pkg.version ?? '1.0.0';
-    const manifest: Record<string, unknown> = {
+  const resolved = new Map<string, Pkg>();
+  for (const [name, entry] of Object.entries(entries)) {
+    resolved.set(name, {
       name,
-      version,
-      ...(pkg.dependencies && { dependencies: pkg.dependencies }),
-      ...(pkg.devDependencies && { devDependencies: pkg.devDependencies }),
-      ...(pkg.scripts && { scripts: pkg.scripts }),
-    };
-    manifests.set(name, { version, manifest });
-    tarballs.set(
-      `/${encodeURIComponent(name)}/-/${version}.tgz`,
-      makeTgz({ 'package.json': JSON.stringify(manifest), ...pkg.files }),
-    );
-  }
-
-  let baseUrl = '';
-  const server = http.createServer((req, res) => {
-    const pathname = (req.url ?? '/').split('?')[0];
-    const tgz = tarballs.get(pathname);
-    if (tgz) {
-      res.writeHead(200, {
-        'content-type': 'application/octet-stream',
-        'content-length': String(tgz.length),
-      });
-      res.end(tgz);
-      return;
-    }
-
-    const name = decodeURIComponent(pathname.slice(1));
-    const entry = manifests.get(name);
-    if (!entry) {
-      res.writeHead(404);
-      res.end('Not found');
-      return;
-    }
-
-    const { version, manifest } = entry;
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        name,
-        'dist-tags': { latest: version },
-        versions: {
-          [version]: {
-            ...manifest,
-            dist: { tarball: `${baseUrl}/${encodeURIComponent(name)}/-/${version}.tgz` },
-          },
-        },
-      }),
-    );
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', reject);
-      resolve();
+      version: entry.version ?? '1.0.0',
+      deps: entry.dependencies ?? {},
+      peers: {},
+      optional: new Set(),
+      dist: { tarball: `https://registry.example/${name}.tgz` },
     });
-  });
-
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    server.close();
-    throw new Error('Expected TCP server address');
   }
-  baseUrl = `http://127.0.0.1:${address.port}`;
-
   return {
-    url: baseUrl,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.closeAllConnections?.();
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
+    async pkg(name, spec) {
+      const pkg = resolved.get(name);
+      if (!pkg || !semver.satisfies(pkg.version, spec)) {
+        throw new Error(`No registry fixture for ${name}@${spec}`);
+      }
+      return pkg;
+    },
+    async tarball({ name, version }) {
+      const { files, ...manifest } = entries[name];
+      const data = makeTgz({
+        'package.json': JSON.stringify({ name, ...manifest, version }),
+        ...files,
+      });
+      return new ReadableStream({
+        start(controller) {
+          controller.enqueue(data);
+          controller.close();
+        },
+      });
+    },
   };
 }

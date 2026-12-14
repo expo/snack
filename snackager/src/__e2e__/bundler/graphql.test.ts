@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync, normalizeBundleSize } from '../bundleAsync';
 
 it('creates bundle for graphql@14.0.0', async () => {

@@ -3,12 +3,13 @@ import {
   createRegistry,
   createResources,
   installFsOverlay,
+  type Registry,
   type Resources,
   type UnpackOptions,
 } from 'smolpm';
 
 import { installAndMount, type InstalledPackage } from './installDependencies';
-import config from '../config';
+import * as settings from '../builder/settings';
 import logger from '../logger';
 import { Package } from '../types';
 
@@ -20,6 +21,7 @@ let sharedResources: Resources | undefined;
 export interface InstallPackageOptions {
   storeDir?: string;
   registryUrl?: string;
+  registry?: Registry;
   resources?: Resources;
   unpack?: UnpackOptions;
 }
@@ -42,16 +44,18 @@ export default async function installPackage(
     `installing with smolpm, dependencies: ${Object.keys(deps).join(', ')}`,
   );
 
-  const storeDir = options.storeDir ?? path.join(config.tmpdir, '.smolpm-store');
+  const storeDir = options.storeDir ?? path.join(settings.tmpdir, '.smolpm-store');
   const resources = options.resources ?? (sharedResources ??= createResources());
   const unpack: UnpackOptions = options.unpack ?? {
     filter: defaultUnpackFilter,
     diskVersion: SMOLPM_UNPACK_DISK_VERSION,
   };
-  const registry = createRegistry({
-    url: options.registryUrl ?? config.registry,
-    resources,
-  });
+  const registry =
+    options.registry ??
+    createRegistry({
+      url: options.registryUrl ?? settings.registry,
+      resources,
+    });
 
   const extraDeps = new Set([pkg.name]);
   const { view, mountRoot, cwd } = await installAndMount(deps, {

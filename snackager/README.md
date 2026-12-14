@@ -14,11 +14,15 @@ yarn bundle react-native-elements | ./node_modules/.bin/bunyan
 
 ## Run tests
 
-To run all the tests, simply use `yarn test`. Use a suffix to run specific tests:
+Use Bun 1.4.5 to match CI. Run `yarn test` or `bun run test` for unit tests. The script ignores local environment files and runs two workers with each test file isolated. A bare `bun test` lets module mocks leak between files and fails the suite.
+
+Unit tests need no cloud credentials. Pass a path or filename to focus on one area.
 
 ```sh
 yarn test bundler
 ```
+
+Run `yarn test:e2e` for end-to-end tests with local Git repositories and packages from the public registry. Run `yarn lint` to check types and lint both suites.
 
 ## Git import cache privacy
 

@@ -1,41 +1,49 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import fs from 'fs';
+import os from 'node:os';
+import process from 'node:process';
 import path from 'path';
 import supertest from 'supertest';
 
-import app from '../app';
+import '../external/__mocks__/aws';
 import config from '../config';
 
+mock.module('../external/redis', () => ({ createRedisClient: mock() }));
+const { default: app }: typeof import('../app') = require('../app');
+
 describe('/status', () => {
-  it('responds with health check', async () => {
+  it('responds to health checks with open CORS headers', async () => {
     const response = await supertest(app()).get('/status').send();
 
     expect(response.status).toBe(200);
     expect(response.text).toBe('OK');
-  });
-
-  it('responds with open CORS headers', async () => {
-    const response = await supertest(app()).get('/status').send();
-
-    // TODO: Investigate whether this is correct. CORS headers should probably
-    // only be returned when an origin is sent in the request.
     expect(response.get('access-control-allow-origin')).toBe('*');
   });
 });
 
 describe('/serve', () => {
-  const originalEnv = process.env.DEBUG_LOCAL_FILES;
-  const directory = path.join(config.tmpdir, 'output');
+  const originalTmpdir = config.tmpdir;
+  let tmpdir: string;
+  let directory: string;
+
+  beforeAll(() => {
+    tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-serve-'));
+    directory = path.join(tmpdir, 'output');
+    config.tmpdir = tmpdir;
+    fs.mkdirSync(directory);
+  });
 
   beforeEach(() => {
-    fs.mkdirSync(directory, { recursive: true });
+    process.env = { ...process.env };
+    delete process.env.DEBUG_LOCAL_FILES;
   });
 
-  afterEach(() => {
-    process.env.DEBUG_LOCAL_FILES = originalEnv;
-    fs.rmSync(directory, { recursive: true });
+  afterAll(() => {
+    config.tmpdir = originalTmpdir;
+    fs.rmSync(tmpdir, { recursive: true, force: true });
   });
 
-  it('doesnt serve local files by default', async () => {
+  it('does not serve local files by default', async () => {
     const response = await supertest(app()).get('/serve').send();
 
     expect(response.status).toBe(404);
@@ -61,10 +69,3 @@ describe('/serve', () => {
     expect(response.text).toBe("console.log('test')");
   });
 });
-
-// TODO: we can't e2e test the `/bundle` and `/git` endpoints.
-// `./utils/fetchBundle` has a hard dependency on the Redis client, with complex callback usage
-// We should refactor `./utils/fetchBundle` to be more like `./utils/fetchMetadata` to make this possible
-//
-// describe('/git', () => {});
-// describe('/bundle', () => {});

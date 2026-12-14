@@ -1,27 +1,25 @@
+import { beforeEach, expect, it } from 'bun:test';
 import fs from 'fs';
-import path from 'path';
 
-import { getCachedObj } from '../cacheSnackObj';
-import { clone, getCurrentHash, getLatestHash, getLatestCommitDate } from '../clone';
+import {
+  clone,
+  getCurrentHash,
+  getLatestCommitDate,
+  getLatestHash,
+  getCachedObj,
+  mockCloneDirectory,
+} from './helpers/git';
 import { getGitSnackObj } from '../convertRepoToSnack';
 
-jest.mock('../cacheSnackObj');
-jest.mock('../clone');
+let remove: ReturnType<typeof mockCloneDirectory>;
 const commit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const cached = { files: {}, dependencies: {}, sdkVersion: '', date: '' };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(fs.promises, 'mkdir').mockResolvedValue(undefined);
-  jest.spyOn(fs.promises, 'mkdtemp').mockResolvedValue('clones/import-random');
-  jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
-  jest
-    .spyOn(fs.promises, 'realpath')
-    .mockImplementation(async (filename) => path.resolve(String(filename)));
-  jest.mocked(getCurrentHash).mockResolvedValue(commit);
-  jest.mocked(getCachedObj).mockResolvedValue(cached);
+  remove = mockCloneDirectory();
+  getCurrentHash.mockResolvedValue(commit);
+  getCachedObj.mockResolvedValue(cached);
 });
-afterEach(() => jest.restoreAllMocks());
 
 it('uses the resolved commit for cache keys and keeps the raw revision out of paths', async () => {
   const ref = '../outside';
@@ -43,7 +41,7 @@ it('uses the resolved commit for cache keys and keeps the raw revision out of pa
 });
 
 it('cleans up when resolution fails', async () => {
-  jest.mocked(getCurrentHash).mockRejectedValueOnce(new Error('invalid revision'));
+  getCurrentHash.mockRejectedValueOnce(new Error('invalid revision'));
   await expect(getGitSnackObj('https://github.com/expo/example', '/', '', 'bad')).rejects.toThrow(
     'invalid revision',
   );
@@ -64,8 +62,8 @@ it.each(['../outside', 'src/../outside', 'src/..\\outside'])(
 );
 
 it('preserves the original error if cleanup fails', async () => {
-  jest.mocked(getCurrentHash).mockRejectedValueOnce(new Error('invalid revision'));
-  jest.mocked(fs.promises.rm).mockRejectedValueOnce(new Error('cleanup failed'));
+  getCurrentHash.mockRejectedValueOnce(new Error('invalid revision'));
+  remove.mockRejectedValueOnce(new Error('cleanup failed'));
   await expect(getGitSnackObj('https://github.com/expo/example', '/', '', 'bad')).rejects.toThrow(
     'invalid revision',
   );
@@ -82,21 +80,18 @@ it.each(['src/foo..bar', 'src/..hidden'])(
 );
 
 it.each([
-  [getLatestHash, 'latest', 'Error getting latest hash'],
-  [clone, 'HEAD', 'Error cloning repo'],
-  [getCurrentHash, 'HEAD', 'Error resolving repo revision'],
-  [getLatestCommitDate, 'latest', 'Error getting repo date'],
-] as const)(
-  'adds context and preserves the cause of %p failures',
-  async (operation, revision, context) => {
-    const cause = new Error('underlying failure');
-    jest.mocked(getLatestHash).mockResolvedValue(commit);
-    jest.mocked(operation).mockRejectedValueOnce(cause);
-    await expect(
-      getGitSnackObj('https://github.com/expo/example', '/', '', revision, true),
-    ).rejects.toMatchObject({
-      message: `${context}: underlying failure`,
-      cause,
-    });
-  },
-);
+  ['Error getting latest hash', getLatestHash, 'latest'],
+  ['Error cloning repo', clone, 'HEAD'],
+  ['Error resolving repo revision', getCurrentHash, 'HEAD'],
+  ['Error getting repo date', getLatestCommitDate, 'latest'],
+] as const)('preserves the cause when reporting "%s"', async (context, operation, revision) => {
+  const cause = new Error('underlying failure');
+  getLatestHash.mockResolvedValue(commit);
+  operation.mockRejectedValueOnce(cause);
+  await expect(
+    getGitSnackObj('https://github.com/expo/example', '/', '', revision, true),
+  ).rejects.toMatchObject({
+    message: `${context}: underlying failure`,
+    cause,
+  });
+});

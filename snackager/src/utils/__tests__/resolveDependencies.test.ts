@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'bun:test';
+
 import { UnsupportedVersionPackageError } from '../../errors';
 import { Metadata } from '../../types';
 import resolveDependencies from '../resolveDependencies';

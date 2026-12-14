@@ -1,6 +1,7 @@
 import fs from 'fs';
 import uniq from 'lodash/uniq';
-import { snackRequireContextVirtualModuleBabelPlugin } from 'snack-require-context/snackager';
+import process from 'node:process';
+import snackRequireContext = require('snack-require-context/snackager');
 import TerserPlugin from 'terser-webpack-plugin';
 import webpack from 'webpack';
 
@@ -39,7 +40,7 @@ export default ({
 }: Options): webpack.Configuration => {
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
-  const babelLoader = require.resolve('babel-loader');
+  const scriptLoader = require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
 
   return {
@@ -56,10 +57,16 @@ export default ({
       minimize: true,
       // Explicitly configure the Terser plugin to not generate "bundle.js.LICENSE.txt" files
       // https://stackoverflow.com/questions/64818489/webpack-omit-creation-of-license-txt-files
-      minimizer: [new TerserPlugin({ extractComments: false })],
+      minimizer: [
+        new TerserPlugin({
+          extractComments: false,
+          // Avoid starting a minifier process for each test fixture
+          parallel: process.env.SNACKAGER_WORKER !== '1',
+        }),
+      ],
     },
     plugins: [
-      new RestrictLoadersPlugin([babelLoader, assetLoader]),
+      new RestrictLoadersPlugin([scriptLoader, assetLoader]),
       new RestrictFilesPlugin(root),
       new webpack.DefinePlugin({
         'process.env': { NODE_ENV: JSON.stringify('production') },
@@ -79,7 +86,7 @@ export default ({
         {
           test: /\.[cm]?(js|tsx?)$/,
           use: {
-            loader: babelLoader,
+            loader: scriptLoader,
             options: {
               babelrc: false,
               configFile: false,
@@ -107,7 +114,9 @@ export default ({
                   },
                 ],
                 ...(reanimatedPlugin ? [resolveReanimatedPlugin()] : []),
-                ...(expoRouterPlugin ? [snackRequireContextVirtualModuleBabelPlugin] : []),
+                ...(expoRouterPlugin
+                  ? [snackRequireContext.snackRequireContextVirtualModuleBabelPlugin]
+                  : []),
               ],
             },
           },

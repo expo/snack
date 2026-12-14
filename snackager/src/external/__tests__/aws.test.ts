@@ -1,35 +1,30 @@
-import aws from 'aws-sdk';
+import { expect, it, mock } from 'bun:test';
 
-// Need to require actual AWS, not the mock
-const { createS3Client, s3 } = jest.requireActual('../aws');
+class S3 {
+  constructor(readonly options?: object) {}
+}
 
-jest.mock('../../config', () => ({
-  s3: { region: 'eu-west-1' },
-  aws: {
-    access_key: 'access_key',
-    secret_key: 'secret_key',
+const update = mock();
+mock.module('aws-sdk', () => ({ default: { S3, config: { update } } }));
+mock.module('../../config', () => ({
+  default: {
+    s3: { region: 'eu-west-1' },
+    aws: { access_key: 'access_key', secret_key: 'secret_key' },
   },
 }));
 
-jest.mock('aws-sdk', () => ({
-  config: {
-    update: jest.fn(),
-  },
-  S3: jest.fn(() => ({ method: () => {} })),
-}));
-
-it('sets global aws configuration', () => {
-  expect(aws.config.update).toBeCalledWith({
+it('configures AWS once and creates separate S3 clients with their own options', () => {
+  const { createS3Client, s3 }: typeof import('../aws') = require('../aws');
+  const options = { region: 'us-east-1' };
+  const client = createS3Client(options);
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith({
     accessKeyId: 'access_key',
     secretAccessKey: 'secret_key',
     region: 'eu-west-1',
   });
-});
-
-it('exports s3 factory', () => {
-  expect(createS3Client).toBeInstanceOf(Function);
-});
-
-it('exports shared s3 client', () => {
-  expect(s3).toBeInstanceOf(Object);
+  expect(s3).toBeInstanceOf(S3);
+  expect(client).toBeInstanceOf(S3);
+  expect(client).not.toBe(s3);
+  expect(client).toMatchObject({ options });
 });

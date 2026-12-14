@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync, normalizeBundleSize } from '../bundleAsync';
 
 it('creates bundle for @react-navigation/native', async () => {

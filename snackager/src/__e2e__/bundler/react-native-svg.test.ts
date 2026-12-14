@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import { bundleAsync, normalizeBundleSize } from '../bundleAsync';
 
 it('bundles packages with json imports', async () => {

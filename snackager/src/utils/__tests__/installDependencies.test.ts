@@ -1,25 +1,22 @@
+import { expect, it } from 'bun:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { serveRegistry } from './helpers/mockRegistry';
+import { mockRegistry } from './helpers/mockRegistry';
 import installDependencies from '../installDependencies';
 import installPackage from '../installPackage';
 
 it('installs newly discovered peer or subpath dependencies into the smolpm view', async () => {
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
-  let registry: Awaited<ReturnType<typeof serveRegistry>> | undefined;
   let installed: Awaited<ReturnType<typeof installPackage>> | undefined;
   try {
-    registry = await serveRegistry({
+    const registry = mockRegistry({
       fixture: { files: { 'index.js': 'module.exports = "fixture";' } },
       '@scope/peer': { files: { 'index.js': 'module.exports = "peer";' } },
     });
 
-    installed = await installPackage(
-      { name: 'fixture', version: '1.0.0' },
-      { registryUrl: registry.url, storeDir },
-    );
+    installed = await installPackage({ name: 'fixture', version: '1.0.0' }, { registry, storeDir });
     const prevMountRoot = installed.mountRoot;
 
     const view = await installDependencies(
@@ -45,7 +42,6 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     ).toBe('module.exports = "peer";');
   } finally {
     await installed?.view.release();
-    await registry?.close();
     await fs.promises.rm(storeDir, { recursive: true, force: true });
   }
 });

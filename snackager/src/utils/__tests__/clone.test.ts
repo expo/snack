@@ -1,10 +1,14 @@
-import spawnAsync, { SpawnPromise, SpawnResult } from '@expo/spawn-async';
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import path from 'path';
 
-import { clone, getLatestHash, getLatestCommitDate, getCurrentHash } from '../clone';
-
-jest.mock('@expo/spawn-async');
-const mockedSpawnAsync = spawnAsync as jest.Mock<SpawnPromise<SpawnResult>>;
+const spawnAsync = mock();
+mock.module('@expo/spawn-async', () => ({ default: spawnAsync }));
+const {
+  clone,
+  getLatestHash,
+  getLatestCommitDate,
+  getCurrentHash,
+}: typeof import('../clone') = require('../clone');
 
 const repository = 'https://github.com/expo/expo.git';
 const hash = '16a0b90a55d887c84ca793bdc52b6a526ff1420b';
@@ -12,13 +16,13 @@ const directory = '/tmp/repository';
 const cwd = path.join(process.cwd(), directory);
 
 beforeEach(() => {
-  mockedSpawnAsync.mockReset().mockResolvedValue({ stdout: '' } as any);
+  spawnAsync.mockReset().mockResolvedValue({ stdout: '' });
 });
 
 describe('clone', () => {
   it('clones repository with default branch', async () => {
     await clone(repository, undefined, '', directory);
-    expect(spawnAsync).toBeCalledWith(
+    expect(spawnAsync).toHaveBeenCalledWith(
       'git',
       ['clone', '--single-branch', '--', repository, directory],
       expect.objectContaining({ env: expect.objectContaining({ GIT_ALLOW_PROTOCOL: 'https' }) }),
@@ -27,7 +31,7 @@ describe('clone', () => {
 
   it('clones repository with custom branch', async () => {
     await clone(repository, 'main', '', directory);
-    expect(spawnAsync).toBeCalledWith(
+    expect(spawnAsync).toHaveBeenCalledWith(
       'git',
       ['clone', '--branch', 'main', '--', repository, directory],
       expect.objectContaining({ env: expect.objectContaining({ GIT_ALLOW_PROTOCOL: 'https' }) }),
@@ -38,18 +42,18 @@ describe('clone', () => {
     'passes %s unchanged as the checkout reference',
     async (ref) => {
       await clone(repository, 'main', ref, directory);
-      expect(mockedSpawnAsync.mock.calls[1]).toEqual([
+      expect(spawnAsync.mock.calls[1]).toEqual([
         'git',
         ['checkout', '--detach', '--end-of-options', ref, '--'],
         { cwd, env: expect.objectContaining({ GIT_ALLOW_PROTOCOL: 'https' }) },
       ]);
-      expect(mockedSpawnAsync).toHaveBeenCalledTimes(2);
+      expect(spawnAsync).toHaveBeenCalledTimes(2);
     },
   );
 
   it('reports a repository or branch error when cloning fails', async () => {
     const cause = new Error('git clone failed');
-    mockedSpawnAsync.mockRejectedValueOnce(cause);
+    spawnAsync.mockRejectedValueOnce(cause);
     await expect(clone(repository, undefined, '', directory)).rejects.toMatchObject({
       message:
         'Unable to clone the repository. Check the repository URL, access permissions, and branch name.',
@@ -58,28 +62,28 @@ describe('clone', () => {
   });
 
   it.each([false, true])(
-    'reports a checkout error and attempts cleanup (cleanup fails: %s)',
+    'reports a checkout error and attempts cleanup (cleanup fails: %p)',
     async (cleanupFails) => {
       const cause = new Error('git checkout failed');
-      mockedSpawnAsync.mockResolvedValueOnce({} as any).mockRejectedValueOnce(cause);
+      spawnAsync.mockResolvedValueOnce({}).mockRejectedValueOnce(cause);
       if (cleanupFails) {
-        mockedSpawnAsync.mockRejectedValueOnce(new Error('cleanup failed'));
+        spawnAsync.mockRejectedValueOnce(new Error('cleanup failed'));
       }
       await expect(clone(repository, 'main', 'missing-ref', directory)).rejects.toMatchObject({
         message:
           'Unable to check out the requested revision. Use a commit, branch, or tag that exists in the repository.',
         cause,
       });
-      expect(mockedSpawnAsync.mock.calls[2]).toEqual(['rm', ['-rf', '--', directory]]);
+      expect(spawnAsync.mock.calls[2]).toEqual(['rm', ['-rf', '--', directory]]);
     },
   );
 });
 
 describe('getLatestHash', () => {
   it('returns latest hash from git remote', async () => {
-    mockedSpawnAsync.mockResolvedValue({ stdout: `${hash}\trefs/heads/main` } as any);
+    spawnAsync.mockResolvedValue({ stdout: `${hash}\trefs/heads/main` });
     expect(await getLatestHash(repository, '')).toBe(hash);
-    expect(spawnAsync).toBeCalledWith(
+    expect(spawnAsync).toHaveBeenCalledWith(
       'git',
       ['ls-remote', '--', repository, 'HEAD'],
       expect.objectContaining({ env: expect.objectContaining({ GIT_ALLOW_PROTOCOL: 'https' }) }),
@@ -87,9 +91,9 @@ describe('getLatestHash', () => {
   });
 
   it('returns latest hash for custom branch', async () => {
-    mockedSpawnAsync.mockResolvedValue({ stdout: `${hash}\trefs/heads/feature-a` } as any);
+    spawnAsync.mockResolvedValue({ stdout: `${hash}\trefs/heads/feature-a` });
     expect(await getLatestHash(repository, 'feature-a')).toBe(hash);
-    expect(spawnAsync).toBeCalledWith(
+    expect(spawnAsync).toHaveBeenCalledWith(
       'git',
       ['ls-remote', '--', repository, 'feature-a'],
       expect.objectContaining({ env: expect.objectContaining({ GIT_ALLOW_PROTOCOL: 'https' }) }),
@@ -100,19 +104,19 @@ describe('getLatestHash', () => {
 describe('remote hash validation', () => {
   it('accepts a SHA-256 object ID', async () => {
     const objectId = 'a'.repeat(64);
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout: `${objectId}\tHEAD\n` } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout: `${objectId}\tHEAD\n` });
     expect(await getLatestHash(repository, '')).toBe(objectId);
   });
 
   it('uses the first matching remote ref', async () => {
-    mockedSpawnAsync.mockResolvedValueOnce({
+    spawnAsync.mockResolvedValueOnce({
       stdout: `${hash}\trefs/heads/main\n${'b'.repeat(40)}\trefs/tags/main\n`,
-    } as any);
+    });
     expect(await getLatestHash(repository, 'main')).toBe(hash);
   });
 
   it.each(['', '\n'])('reports a missing ref for empty output %p', async (stdout) => {
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout });
     await expect(getLatestHash(repository, 'missing')).rejects.toThrow(
       'No matching commit was found. Check the branch or tag name and that the repository is not empty.',
     );
@@ -128,7 +132,7 @@ describe('remote hash validation', () => {
     'a'.repeat(65),
     `${hash} extra`,
   ])('rejects an invalid remote object ID: %s', async (value) => {
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout: `${value}\tHEAD\n` } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout: `${value}\tHEAD\n` });
     await expect(getLatestHash(repository, '')).rejects.toThrow(
       'The repository returned an invalid commit ID.',
     );
@@ -136,7 +140,7 @@ describe('remote hash validation', () => {
 
   it('preserves the cause of a repository lookup failure', async () => {
     const cause = new Error('git ls-remote failed');
-    mockedSpawnAsync.mockRejectedValueOnce(cause);
+    spawnAsync.mockRejectedValueOnce(cause);
     await expect(getLatestHash(repository, '')).rejects.toMatchObject({
       message: 'Unable to read the repository. Check the repository URL and access permissions.',
       cause,
@@ -148,9 +152,9 @@ describe('getLatestCommitDate', () => {
   const timestamp = 'Thu Nov 5 06:27:50 2020 -0500';
 
   it('returns latest git timestamp', async () => {
-    mockedSpawnAsync.mockResolvedValue({ stdout: timestamp } as any);
+    spawnAsync.mockResolvedValue({ stdout: timestamp });
     expect(await getLatestCommitDate(directory)).toBe(timestamp);
-    expect(spawnAsync).toBeCalledWith(
+    expect(spawnAsync).toHaveBeenCalledWith(
       'git',
       expect.arrayContaining(['log', '-1']),
       expect.objectContaining({ cwd }),
@@ -177,7 +181,7 @@ describe('untrusted Git arguments', () => {
 
   it('keeps option-like repository and branch values after the ls-remote option boundary', async () => {
     const branch = '--upload-pack=unexpected-command';
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout: `${hash}\tHEAD` } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout: `${hash}\tHEAD` });
     expect(await getLatestHash(optionLikeRepository, branch)).toBe(hash);
     expect(spawnAsync).toHaveBeenCalledWith(
       'git',
@@ -189,7 +193,7 @@ describe('untrusted Git arguments', () => {
 
 describe('getCurrentHash', () => {
   it('reads the checked out commit ID', async () => {
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout: `${hash}\n` } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout: `${hash}\n` });
     expect(await getCurrentHash(directory)).toBe(hash);
     expect(spawnAsync).toHaveBeenCalledWith('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
       cwd,
@@ -197,7 +201,7 @@ describe('getCurrentHash', () => {
     });
   });
   it('rejects output that cannot be used as a commit ID', async () => {
-    mockedSpawnAsync.mockResolvedValueOnce({ stdout: '../outside' } as any);
+    spawnAsync.mockResolvedValueOnce({ stdout: '../outside' });
     await expect(getCurrentHash(directory)).rejects.toThrow('invalid commit ID');
   });
 });

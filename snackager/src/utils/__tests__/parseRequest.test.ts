@@ -1,3 +1,5 @@
+import { expect, it } from 'bun:test';
+
 import parseRequest from '../parseRequest';
 
 it.each([
@@ -13,47 +15,38 @@ it.each([
   expect(() => parseRequest(url)).toThrow();
 });
 
-it('gets id from request', () => {
-  const parsed = parseRequest('/lodash');
-  expect(parsed).toMatchSnapshot();
-});
+const scoped = { scope: 'scoped', qualified: '@scoped/lodash' };
+const deep = { deep: 'bounce/index' };
+const tagged = { tag: '14.5.2' };
 
-it('gets user from request', () => {
-  const parsed = parseRequest('/@scoped/lodash');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets tag from request', () => {
-  const parsed = parseRequest('/lodash@14.5.2');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets deep path from request', () => {
-  const parsed = parseRequest('/lodash/bounce/index');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets deep path and tag from request', () => {
-  const parsed = parseRequest('/lodash/bounce/index@14.5.2');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets tag from request', () => {
-  const parsed = parseRequest('/lodash/bounce/index?platforms=ios');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets sdkVersion from request', () => {
-  const parsed = parseRequest('/lodash/bounce/index?sdkVersion=49.0.0&platforms=ios');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets platforms from request', () => {
-  const parsed = parseRequest('/lodash/bounce/index?platforms=ios,android');
-  expect(parsed).toMatchSnapshot();
-});
-
-it('gets all fields from request', () => {
-  const parsed = parseRequest('/@scoped/lodash/bounce/index@14.5.2?platforms=ios');
-  expect(parsed).toMatchSnapshot();
+it.each([
+  ['/lodash', {}],
+  ['/@scoped/lodash', scoped],
+  ['/lodash/bounce/index', deep],
+  ['/lodash/bounce/index?platforms=ios', { ...deep, platforms: ['ios'] }],
+  ['/lodash@14.5.2', tagged],
+  ['/lodash/bounce/index@14.5.2', { ...deep, ...tagged }],
+  [
+    '/lodash/bounce/index?sdkVersion=49.0.0&platforms=ios',
+    { ...deep, sdkVersion: '49.0.0', platforms: ['ios'] },
+  ],
+  ['/lodash/bounce/index?platforms=ios,android', { ...deep, platforms: ['ios', 'android'] }],
+  [
+    '/@scoped/lodash/bounce/index@14.5.2?platforms=ios',
+    { ...scoped, ...deep, ...tagged, platforms: ['ios'] },
+  ],
+])('parses %s', (url, fields) => {
+  expect(parseRequest(url)).toStrictEqual({
+    qualified: 'lodash',
+    scope: undefined,
+    id: 'lodash',
+    tag: 'latest',
+    deep: undefined,
+    platforms: ['ios', 'android', 'web'],
+    rebuild: false,
+    bypassMetadataCache: false,
+    versionSnackager: false,
+    sdkVersion: undefined,
+    ...fields,
+  });
 });

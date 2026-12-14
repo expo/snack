@@ -1,44 +1,38 @@
+import { beforeEach, expect, it, mock } from 'bun:test';
 import fs from 'fs';
 import path from 'path';
 
-import { getCachedObj, cacheObj } from '../cacheSnackObj';
-import { getLatestCommitDate, getLatestHash } from '../clone';
-import { getGitSnackObj } from '../convertRepoToSnack';
+import {
+  cacheObj,
+  getCachedObj,
+  getLatestCommitDate,
+  getLatestHash,
+  mockCloneDirectory,
+} from './helpers/git';
 
-jest.mock('@expo/spawn-async');
-jest.mock('../cacheSnackObj');
-jest.mock('../clone');
-jest.mock('snack-sdk', () => ({ Snack: jest.fn() }));
-jest.mock('fs', () => ({
-  ...jest.requireActual('fs'),
-  readFile: jest.fn(),
-  readdirSync: jest.fn(),
-  statSync: jest.fn(),
-}));
+const readFile = mock();
+const readdirSync = mock();
+const statSync = mock();
+const fixtureFs = { ...fs, readFile, readdirSync, statSync };
+mock.module('fs', () => ({ default: fixtureFs }));
+const { getGitSnackObj }: typeof import('../convertRepoToSnack') = require('../convertRepoToSnack');
+
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(fs.promises, 'mkdir').mockResolvedValue(undefined);
-  jest.spyOn(fs.promises, 'mkdtemp').mockResolvedValue('clones/import-test');
-  jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
-  jest
-    .spyOn(fs.promises, 'realpath')
-    .mockImplementation(async (filename) => path.resolve(String(filename)));
-  jest.mocked(getLatestHash).mockResolvedValue('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-  (getCachedObj as jest.Mock).mockResolvedValue(undefined);
-  (getLatestCommitDate as jest.Mock).mockResolvedValue('Wed Jan 1 12:00:00 2020 +0000');
+  mockCloneDirectory();
+  getLatestHash.mockResolvedValue('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  getCachedObj.mockResolvedValue(undefined);
+  getLatestCommitDate.mockResolvedValue('Wed Jan 1 12:00:00 2020 +0000');
 });
 
-afterEach(() => jest.restoreAllMocks());
-
 function mockRepository(files: Record<string, string>): void {
-  (fs.readFile as unknown as jest.Mock).mockImplementation((filename, encoding, callback) => {
+  readFile.mockImplementation((filename, encoding, callback) => {
     const contents = files[path.basename(filename)];
     callback(contents === undefined ? new Error('File not found') : null, contents);
   });
-  (fs.readdirSync as jest.Mock).mockReturnValue(
+  readdirSync.mockReturnValue(
     Object.keys(files).map((name) => ({ name, isFile: () => true, isDirectory: () => false })),
   );
-  (fs.statSync as jest.Mock).mockReturnValue({ size: 100 });
+  statSync.mockReturnValue({ size: 100 });
 }
 
 it('uses the Expo dependency instead of a conflicting app SDK version', async () => {

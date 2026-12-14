@@ -61,7 +61,7 @@ jobs:
         run: yarn lint --max-warnings 0
 
       - name: 🧪 Test snackager
-        run: yarn test --ci --maxWorkers 1
+        run: yarn test
 
   e2e:
     # Takes a long time, best to only run this on PRs
@@ -79,7 +79,7 @@ jobs:
         uses: ./.github/actions/setup-snackager
 
       - name: 🧪 Test snackager
-        run: yarn test:e2e --ci --shard=${{ matrix.shard }}/5
+        run: yarn test:e2e --shard=${{ matrix.shard }}/5
 
   build:
     if: ${{ github.event_name == 'pull_request' }}

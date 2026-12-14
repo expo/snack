@@ -1,8 +1,10 @@
+import { expect, it } from 'bun:test';
+
 import getBundleInfo from '../getBundleInfo';
 
 it('returns buffer size only for .map file', () => {
   const content = Buffer.from('android-bundle-mapping');
-  expect(getBundleInfo('index.android.js.map', content)).toMatchObject({
+  expect(getBundleInfo('index.android.js.map', content)).toEqual({
     size: content.length,
   });
 });
@@ -15,28 +17,11 @@ it('returns info for simple .js file', () => {
   });
 });
 
-it('returns info for double-quote importing .js file', () => {
-  const content = Buffer.from(`const path = require("path");`);
-  expect(getBundleInfo('code.js', content)).toMatchObject({
-    size: content.length,
-    externals: ['path'],
-  });
-});
-
-it('returns info for scoped package importing .js file', () => {
-  const content = Buffer.from(`const spawnAsync = require("@expo/spawn-async")`);
-  expect(getBundleInfo('code.js', content)).toMatchObject({
-    size: content.length,
-    externals: ['@expo/spawn-async'],
-  });
-});
-
-it('returns info for multi-importing .js file', () => {
-  const content = Buffer.from(
-    `const spawnAsync = require("@expo/spawn-async")\nconst path = require("path")`,
-  );
-  expect(getBundleInfo('code.js', content)).toMatchObject({
-    size: content.length,
+it('lists scoped and unscoped imports once in sorted order', () => {
+  const code = 'require("path"); require("@expo/spawn-async"); require("path");';
+  expect(getBundleInfo('code.js', Buffer.from(code), true)).toEqual({
+    code,
+    size: code.length,
     externals: ['@expo/spawn-async', 'path'],
   });
 });
