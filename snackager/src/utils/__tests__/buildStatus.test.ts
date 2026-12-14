@@ -1,0 +1,152 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import process from 'node:process';
+import { promisify } from 'node:util';
+import redis from 'redis';
+import { UnsupportedSpecifierError } from 'smolpm';
+import supertest from 'supertest';
+
+import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
+import { finishBuild, isBuildPending, startBuild } from '../buildStatus';
+
+const fetch = mock();
+const fetchMetadata = mock();
+const buildPackage = mock();
+mock.module('node-fetch', () => ({ default: fetch }));
+mock.module('../fetchMetadata', () => ({ default: fetchMetadata }));
+mock.module('../../builder/runBuild', () => ({ runBuild: buildPackage }));
+mock.module('../../git', () => ({ default: mock() }));
+mock.module('../../external/aws', () => ({ s3: {} }));
+
+const port = process.env.SNACKAGER_TEST_REDIS_PORT;
+const describeWithRedis = port ? describe : describe.skip;
+
+describeWithRedis('build status in Redis', () => {
+  let client: redis.RedisClient;
+  let request: Parameters<typeof startBuild>[1];
+
+  beforeAll(() => {
+    client = redis.createClient({ host: '127.0.0.1', port: Number(port) });
+  });
+
+  afterAll(async () => {
+    await promisify(client.quit).call(client);
+  });
+
+  beforeEach(() => {
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
+    const handle = randomUUID();
+    request = {
+      statusKey: 'test/build/' + handle,
+      handle,
+      sdkVersion: '55.0.0',
+      unavailable: ['ios', 'android'],
+      rebuild: false,
+    };
+  });
+
+  it('replays the 422 until a completed bundle is available without building again', async () => {
+    // fetchBundle creates its Redis client when the app module loads
+    mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
+    const { default: createApp }: typeof import('../../app') = require('../../app');
+    const app = supertest(createApp());
+    const name = 'fixture-' + randomUUID();
+    const version = '1.0.0';
+    const url = `/bundle/${name}@${version}?platforms=ios`;
+    fetchMetadata.mockResolvedValue({
+      name,
+      'dist-tags': { latest: version },
+      versions: { [version]: { name, version, dist: { shasum: '', tarball: '' } } },
+    });
+    fetch.mockResolvedValue(new Response(undefined, { status: 404 }));
+    const failure = new UnsupportedSpecifierError(name, 'fixture-dependency', 'file:./local');
+    buildPackage.mockRejectedValue(failure);
+
+    await app.get(url).expect(200, JSON.stringify({ name, version, pending: true }));
+    await app.get(url).expect(422, failure.message);
+    fetch.mockResolvedValue(new Response(undefined, { status: 200 }));
+    const result = await app.get(url).expect(200);
+    expect(JSON.parse(result.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
+    expect(buildPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { error: new UnbundleablePackageError('Cannot resolve entry'), seconds: 86400 },
+    { error: new UnsupportedVersionPackageError('Unsupported specifier'), seconds: 86400 },
+    {
+      error: new UnbundleablePackageError('Registry unavailable', { retryable: true }),
+      seconds: 300,
+    },
+    { error: new Error('Upload failed'), seconds: 300 },
+  ])(
+    'replays "$error.message" without extending its $seconds second expiry',
+    async ({ error, seconds }) => {
+      const build = await startBuild(client, request);
+      await finishBuild(client, build!, error);
+      const ttl = promisify(client.ttl).bind(client);
+      const initialTtl = await ttl(build!.failureKey);
+      expect(initialTtl).toBeGreaterThan(seconds - 5);
+      expect(initialTtl).toBeLessThanOrEqual(seconds);
+      await promisify(client.expire).call(client, build!.failureKey, 60);
+      await expect(startBuild(client, request)).rejects.toMatchObject({
+        name: error.name,
+        message: error.message,
+      });
+      const remainingTtl = await ttl(build!.failureKey);
+      expect(remainingTtl).toBeGreaterThan(0);
+      expect(remainingTtl).toBeLessThanOrEqual(60);
+      await promisify(client.expire).call(client, build!.failureKey, 0);
+      const retry = await startBuild(client, request);
+      expect(retry).not.toBeNull();
+      await finishBuild(client, retry!);
+    },
+  );
+
+  it('limits failures to five minutes when the image has no revision', async () => {
+    delete process.env.APP_VERSION;
+    const build = await startBuild(client, request);
+    await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'));
+    const remaining = await promisify(client.ttl).call(client, build!.failureKey);
+    expect(remaining).toBeGreaterThan(295);
+    expect(remaining).toBeLessThanOrEqual(300);
+  });
+
+  it('shares the pending lock across revisions but isolates failures by build inputs', async () => {
+    const build = await startBuild(client, request);
+    process.env.APP_VERSION = 'revision-2';
+    expect(await isBuildPending(client, request.statusKey)).toBe(true);
+    expect(await startBuild(client, request)).toBeNull();
+    await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'));
+    const retry = await startBuild(client, request);
+    await finishBuild(client, retry!);
+
+    process.env.APP_VERSION = 'revision-1';
+    for (const change of [{ sdkVersion: '56.0.0' }, { unavailable: ['ios'] }]) {
+      const other = await startBuild(client, { ...request, ...change });
+      await finishBuild(client, other!);
+    }
+    await expect(
+      startBuild(client, { ...request, unavailable: ['android', 'ios'] }),
+    ).rejects.toThrow('Invalid entry');
+    const rebuild = await startBuild(client, { ...request, rebuild: true });
+    await finishBuild(client, rebuild!);
+    const next = await startBuild(client, request);
+    await finishBuild(client, next!);
+  });
+
+  it('prevents an expired owner from changing the replacement build or its result', async () => {
+    const [build, competing] = await Promise.all([
+      startBuild(client, request),
+      startBuild(client, request),
+    ]);
+    expect(competing).toBeNull();
+    await promisify(client.expire).call(client, request.statusKey, 0);
+    const replacement = await startBuild(client, request);
+    await finishBuild(client, build!, new Error('Late error'));
+    expect(await isBuildPending(client, request.statusKey)).toBe(true);
+    await finishBuild(client, replacement!, new UnbundleablePackageError('New error'));
+    await finishBuild(client, build!);
+    await expect(startBuild(client, request)).rejects.toThrow('New error');
+  });
+});

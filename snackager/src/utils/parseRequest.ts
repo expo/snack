@@ -67,14 +67,12 @@ export default function parseRequest(url: string): BundleRequest {
   if (query?.platforms !== undefined && typeof query.platforms !== 'string') {
     throw new Error('Specify platforms once as a comma-separated list.');
   }
-  const platforms = query?.platforms
-    ? (query.platforms as string).split(',').filter((p) => p)
-    : ['ios', 'android', 'web'];
-
-  if (
-    !platforms.length ||
-    platforms.some((platform) => !['ios', 'android', 'web'].includes(platform))
-  ) {
+  const supportedPlatforms = ['ios', 'android', 'web'];
+  const requested = new Set(
+    query?.platforms ? query.platforms.split(',').filter(Boolean) : supportedPlatforms,
+  );
+  const platforms = supportedPlatforms.filter((platform) => requested.has(platform));
+  if (!platforms.length || platforms.length !== requested.size) {
     throw new Error('Supported platforms are ios, android, and web.');
   }
 
