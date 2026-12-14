@@ -3,6 +3,7 @@
 
 # Compiled JavaScript
 packages/**/build
+snackager/build
 
 # git-crypt keys
 .git/

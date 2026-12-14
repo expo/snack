@@ -1,4 +1,6 @@
 ARG node_version
+ARG bun_image=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+FROM ${bun_image} AS bun
 
 # --- Scoper - Remove unused workspaces for Snackager
 FROM node:${node_version}-alpine as scoper
@@ -54,8 +56,8 @@ RUN yarn turbo build --filter "{./snackager}..." && \
   yarn install --frozen-lockfile --production --ignore-scripts
 
 
-# --- Production - Run Snackager in production
-FROM base
+# --- Runtime - Use the same built files for both API runtimes
+FROM base AS runtime
 WORKDIR /app
 
 # Git is not used in production
@@ -64,6 +66,14 @@ RUN ! command -v git
 # Copy deployment-ready repository
 COPY --from=deploy /app .
 
-# Setup Snackager for production
 WORKDIR /app/snackager
+
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+
+FROM runtime AS bun-api
+ENV NODE_OPTIONS=""
+CMD ["bun", "--no-env-file", "build/index.js"]
+
+# --- Production - Run Snackager in production
+FROM runtime AS production
 CMD ["node", "--max-old-space-size-percentage=80", "--async-stack-traces", "."]

@@ -15,11 +15,7 @@ export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Ar
   if (input.length > maxJobBytes) {
     throw new Error('Build job exceeds 1 MiB.');
   }
-  const command = [
-    process.execPath,
-    '--openssl-legacy-provider',
-    path.join(__dirname, 'worker.js'),
-  ];
+  const command = workerCommand();
   const name = 'job-' + randomUUID();
   const directory = await mkdtemp(path.join(os.tmpdir(), 'snackager-'));
   const environment = {
@@ -80,4 +76,22 @@ export async function runWorker(job: BuildJob, signal?: AbortSignal): Promise<Ar
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+function workerCommand(): string[] {
+  const entry = path.join(__dirname, 'worker.js');
+  switch (process.env.SNACKAGER_BUILD_RUNTIME ?? 'bun') {
+    case 'node':
+      if (!process.versions.bun) {
+        return [process.execPath, '--openssl-legacy-provider', entry];
+      }
+      break;
+    case 'bun':
+      return [
+        process.versions.bun ? process.execPath : '/usr/local/bin/bun',
+        '--no-env-file',
+        entry,
+      ];
+  }
+  throw new Error('Invalid build runtime for the local worker. Check SNACKAGER_BUILD_RUNTIME.');
 }
