@@ -1,0 +1,32 @@
+name: Setup Snack Bundler
+description: Prepare the standalone Snack Bundler workspace in GitHub Actions
+
+inputs:
+  node-version:
+    description: Version of Node to use
+    default: '22.x'
+
+runs:
+  using: composite
+  steps:
+    - name: 📦 Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: '12.26.0'
+
+    - name: 🏗 Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: pnpm
+        cache-dependency-path: snack-bundler/pnpm-lock.yaml
+
+    - name: 📦 Install dependencies
+      working-directory: snack-bundler
+      run: pnpm install --frozen-lockfile
+      shell: bash
+
+    - name: 🛠 Build packages
+      working-directory: snack-bundler
+      run: pnpm build
+      shell: bash
