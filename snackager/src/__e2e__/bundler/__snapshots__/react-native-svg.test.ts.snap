@@ -1,5 +1,53 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`bundles packages with codegen specs using the \`CodegenTypes\` namespace 1`] = `
+{
+  "files": {
+    "android": {
+      "bundle.js": {
+        "externals": [
+          "react",
+          "react-native",
+          "react-native/Libraries/Image/resolveAssetSource",
+          "react-native/Libraries/NativeComponent/NativeComponentRegistry",
+          "react-native/Libraries/NativeComponent/ViewConfigIgnore",
+          "react/jsx-runtime",
+        ],
+        "size": 0,
+      },
+    },
+    "ios": {
+      "bundle.js": {
+        "externals": [
+          "react",
+          "react-native",
+          "react-native/Libraries/Image/resolveAssetSource",
+          "react-native/Libraries/NativeComponent/NativeComponentRegistry",
+          "react-native/Libraries/NativeComponent/ViewConfigIgnore",
+          "react/jsx-runtime",
+        ],
+        "size": 0,
+      },
+    },
+    "web": {
+      "bundle.js": {
+        "externals": [
+          "react",
+          "react-native",
+        ],
+        "size": 0,
+      },
+    },
+  },
+  "name": "react-native-svg",
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*",
+  },
+  "version": "15.16.0",
+}
+`;
+
 exports[`bundles packages with json imports 1`] = `
 {
   "files": {
