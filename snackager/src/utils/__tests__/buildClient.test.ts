@@ -1,5 +1,4 @@
 import { beforeEach, expect, it, mock, spyOn } from 'bun:test';
-import { GoogleAuth, IdTokenClient } from 'google-auth-library';
 import process from 'node:process';
 import { PassThrough } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
@@ -30,12 +29,6 @@ beforeEach(() => {
     BUILDER_PACKAGES: 'fixture',
   };
   delete process.env.SNACKAGER_BUILD_RUNTIME;
-  const client = new IdTokenClient({
-    targetAudience: url,
-    idTokenProvider: { fetchIdToken: async () => 'fixture' },
-  });
-  spyOn(client, 'getRequestHeaders').mockResolvedValue({ Authorization: 'Bearer fixture' });
-  spyOn(GoogleAuth.prototype, 'getIdTokenClient').mockResolvedValue(client);
 });
 
 it('uses the service URI as audience and keeps the exact encoded body', async () => {
@@ -48,11 +41,17 @@ it('uses the service URI as audience and keeps the exact encoded body', async ()
   );
   await writeFrame(stream, { type: 'done' });
   stream.end();
-  const request = spyOn(global, 'fetch').mockResolvedValue(new Response(await buffer(stream)));
+  const request = spyOn(global, 'fetch')
+    .mockResolvedValueOnce(new Response('fixture'))
+    .mockResolvedValueOnce(new Response(await buffer(stream)));
   expect(await buildPackage(job)).toEqual([
     { platform: 'ios', path: 'bundle.js', encoding: 'gzip', body },
   ]);
-  expect(GoogleAuth.prototype.getIdTokenClient).toHaveBeenCalledWith(url);
+  expect(request).toHaveBeenCalledWith(
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=' +
+      encodeURIComponent(url),
+    expect.objectContaining({ headers: { 'Metadata-Flavor': 'Google' } }),
+  );
   expect(request).toHaveBeenCalledWith(
     url + '/build',
     expect.objectContaining({
@@ -66,16 +65,22 @@ it('uses the service URI as audience and keeps the exact encoded body', async ()
 it('leaves traffic local until packages are selected', async () => {
   delete process.env.BUILDER_PACKAGES;
   runBuild.mockResolvedValue([]);
+  const request = spyOn(global, 'fetch');
   await buildPackage(job);
   expect(runBuild).toHaveBeenCalledWith(job);
-  expect(GoogleAuth.prototype.getIdTokenClient).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });
 
-it('never retries a failed remote build in the API pod', async () => {
+it('never builds in the API pod when the token or the remote build fails', async () => {
   process.env.BUILDER_PACKAGES = '*';
   process.env.SNACKAGER_BUILD_RUNTIME = 'bun';
-  spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
-  await expect(buildPackage(job)).rejects.toThrow('503');
+  const request = spyOn(global, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response('fixture'))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(buildPackage(job)).rejects.toThrow('metadata server returned HTTP 404');
+  expect(request).toHaveBeenCalledTimes(1);
+  await expect(buildPackage(job)).rejects.toThrow('Builder returned HTTP 503');
   expect(runBuild).not.toHaveBeenCalled();
   expect(runWorker).not.toHaveBeenCalled();
 });
