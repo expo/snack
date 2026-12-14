@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 
 import { bundleAsync, normalizeBundleSize } from './bundleAsync';
+import config from '../config';
 
 it('creates bundle for a single platform', async () => {
   const bundle = await bundleAsync('firestorter@2.0.1', ['ios']);
@@ -27,8 +28,15 @@ it('resolves external source-code references', async () => {
   // e.g. "import normalizeColor from 'react-native-web/src/modules/normalizeColor';"
   // The bundler should install `react-native-web` and resolve the import correctly.
   // All regular `react-native-web` imports should be externalized.
-  const bundle = await bundleAsync('expo-linear-gradient@8.2.1');
-  expect(normalizeBundleSize(bundle)).toMatchSnapshot();
+  // Take `react-native-web` from SDK 50 because version 0.22 no longer exports its sources.
+  const { url } = config.api;
+  config.api.url = 'https://api.expo.dev';
+  try {
+    const bundle = await bundleAsync('expo-linear-gradient@8.2.1', undefined, undefined, '50.0.0');
+    expect(normalizeBundleSize(bundle)).toMatchSnapshot();
+  } finally {
+    config.api.url = url;
+  }
 });
 
 it('resolves commonly missing peer-deps (prop-types)', async () => {
