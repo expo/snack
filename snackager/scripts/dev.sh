@@ -20,4 +20,4 @@ echo
 echo "${yellow}Starting the Snackager server${reset}"
 
 
-env-cmd -e development tsnd --require tsconfig-paths/register --inspect=9212 --quiet src/index.ts | node_modules/.bin/bunyan --output simple
+env-cmd -e development bun --inspect=9212 --watch src/index.ts | node_modules/.bin/bunyan --output simple

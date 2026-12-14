@@ -9,9 +9,9 @@
     "build": "node_modules/.bin/tsc --project tsconfig.build.json",
     "tsc": "node_modules/.bin/tsc",
     "debug": "kubectl.1.15 --context=minikube port-forward deploy/snackager 9229",
-    "test": "NODE_ENV=test bun test --no-env-file --parallel=2",
-    "test:e2e": "NODE_ENV=test bun test --no-env-file --isolate --config=./bunfig.e2e.toml --timeout 300000",
-    "bundle": "env-cmd -e test tsnd --quiet --async-stack-traces -- src/cli.ts",
+    "test": "bun test --no-env-file --parallel=2",
+    "test:e2e": "bun test --no-env-file --isolate --config=./bunfig.e2e.toml --timeout 300000",
+    "bundle": "env-cmd -e test bun src/cli.ts",
     "lint": "node_modules/.bin/tsc --noEmit && eslint ."
   },
   "dependencies": {
@@ -83,7 +83,6 @@
     "js-yaml": "^4.1.0",
     "prettier": "^3.0.3",
     "supertest": "^6.1.3",
-    "ts-node-dev": "^1.1.1",
     "typescript": "^6.0.3"
   },
   "eslintConfig": {

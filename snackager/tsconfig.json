@@ -13,8 +13,5 @@
     "useUnknownInCatchVariables": false,
     "types": ["node", "bun-types"]
   },
-   "ts-node": {
-    "compilerOptions": { "allowJs": false }
-  },
   "include": ["./src"]
 }
