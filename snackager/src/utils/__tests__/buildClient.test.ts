@@ -1,0 +1,86 @@
+import { beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import process from 'node:process';
+import { PassThrough } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import { gzipSync } from 'node:zlib';
+
+import { writeFrame } from '../../builder/protocol';
+import type { BuildJob } from '../../builder/runBuild';
+
+const runBuild = mock();
+const runWorker = mock();
+mock.module('../../builder/runBuild', () => ({ runBuild }));
+mock.module('../../builder/runWorker', () => ({ runWorker }));
+const { buildPackage }: typeof import('../buildClient') = require('../buildClient');
+
+const url = 'https://snackager-builder-test.run.app';
+const job: BuildJob = {
+  pkg: { name: 'fixture', version: '1.0.0', dist: { shasum: '', tarball: '' } },
+  platforms: ['ios'],
+  base: 'https://example.com/fixture',
+  versioned: true,
+  externalDependencies: {},
+};
+
+beforeEach(() => {
+  process.env = {
+    ...process.env,
+    BUILDER_URL: url,
+    BUILDER_PACKAGES: 'fixture',
+  };
+  delete process.env.SNACKAGER_BUILD_RUNTIME;
+});
+
+it('uses the service URI as audience and keeps the exact encoded body', async () => {
+  const body = gzipSync('hello');
+  const stream = new PassThrough();
+  await writeFrame(
+    stream,
+    { type: 'file', platform: 'ios', path: 'bundle.js', encoding: 'gzip' },
+    body,
+  );
+  await writeFrame(stream, { type: 'done' });
+  stream.end();
+  const request = spyOn(global, 'fetch')
+    .mockResolvedValueOnce(new Response('fixture'))
+    .mockResolvedValueOnce(new Response(await buffer(stream)));
+  expect(await buildPackage(job)).toEqual([
+    { platform: 'ios', path: 'bundle.js', encoding: 'gzip', body },
+  ]);
+  expect(request).toHaveBeenCalledWith(
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=' +
+      encodeURIComponent(url),
+    expect.objectContaining({ headers: { 'Metadata-Flavor': 'Google' } }),
+  );
+  expect(request).toHaveBeenCalledWith(
+    url + '/build',
+    expect.objectContaining({
+      method: 'POST',
+      redirect: 'error',
+      headers: expect.objectContaining({ Authorization: 'Bearer fixture' }),
+    }),
+  );
+});
+
+it('leaves traffic local until packages are selected', async () => {
+  delete process.env.BUILDER_PACKAGES;
+  runBuild.mockResolvedValue([]);
+  const request = spyOn(global, 'fetch');
+  await buildPackage(job);
+  expect(runBuild).toHaveBeenCalledWith(job);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('never builds in the API pod when the token or the remote build fails', async () => {
+  process.env.BUILDER_PACKAGES = '*';
+  process.env.SNACKAGER_BUILD_RUNTIME = 'bun';
+  const request = spyOn(global, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response('fixture'))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(buildPackage(job)).rejects.toThrow('metadata server returned HTTP 404');
+  expect(request).toHaveBeenCalledTimes(1);
+  await expect(buildPackage(job)).rejects.toThrow('Builder returned HTTP 503');
+  expect(runBuild).not.toHaveBeenCalled();
+  expect(runWorker).not.toHaveBeenCalled();
+});

@@ -12,6 +12,7 @@ export type BuildJob = {
   externalDependencies: Record<string, string | null>;
   base: string;
   nativeModules?: Record<string, string> | null;
+  versioned: boolean;
 };
 
 export async function runBuild(job: BuildJob, registry?: Registry): Promise<Artifact[]> {

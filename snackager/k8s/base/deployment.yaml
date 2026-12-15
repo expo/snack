@@ -17,6 +17,7 @@ spec:
       # There is no graceful shutdown handler yet so the extra 30s is just margin;
       # increase this if one is added that takes more than 30s.
       terminationGracePeriodSeconds: 120
+      serviceAccountName: snackager
       restartPolicy: Always
       volumes:
       - name: instance-credentials

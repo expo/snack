@@ -168,6 +168,7 @@ export default async function fetchBundle({
       base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
       platforms: unavailable,
       nativeModules: await nativeModules(sdkVersion),
+      versioned: versionSnackager,
     });
     await publishBundle(files, handle, latestHandle);
     if (latestHandle && !process.env.DEBUG_LOCAL_FILES) {
