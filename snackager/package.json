@@ -42,6 +42,7 @@
     "md5": "^2.2.1",
     "memory-fs": "^0.5.0",
     "node-fetch": "^2.6.0",
+    "noxcturnal": "0.2.2",
     "picomatch": "^4.0.1",
     "querystring": "^0.2.0",
     "raven": "^2.6.4",

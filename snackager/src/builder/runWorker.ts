@@ -32,6 +32,10 @@ export async function runWorker(
     HOME: directory,
     TMPDIR: directory,
     PATH: '/usr/local/bin:/usr/bin:/bin',
+    SNACKAGER_NOXCTURNAL:
+      job.versioned && process.env.NOXCTURNAL_PACKAGES?.split(',').includes(job.pkg.name)
+        ? '1'
+        : '0',
   };
   const controller = new AbortController();
   const deadline = AbortSignal.timeout(330_000);

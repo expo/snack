@@ -40,7 +40,11 @@ export default ({
 }: Options): webpack.Configuration => {
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
-  const scriptLoader = require.resolve('babel-loader');
+  // These plugins need the original AST before any other transform runs
+  const scriptLoader =
+    process.env.SNACKAGER_NOXCTURNAL === '1' && !reanimatedPlugin && !expoRouterPlugin
+      ? require.resolve('./transformLoader')
+      : require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
 
   return {
