@@ -11,21 +11,23 @@
 | 5 | When a tagged compiler supports the hardening flags, pin its Alpine image by digest, build with `compile_worker=1`, then select `SNACKAGER_BUILD_RUNTIME=aot`. | Compare the compiled worker with Bun JavaScript. Keep JavaScript if the compiler or checks are unavailable. |
 | 6 | Set `SNACKAGER_GZIP=1` on the API for local builds. | Inspect S3 metadata and compare decoded bytes through CloudFront on iOS, Android and web. Restore plain bytes and invalidate the URL if a published object is unreadable. |
 | 7 | Provision the [private service](#provisioning). Set only `BUILDER_URL`. | From a matching API pod, invoke the service without publishing. Verify the image, timeout, offline sandbox, gzip and denial for an unauthorized caller. |
-| 8 | Set `BUILDER_PACKAGES` to a comma-separated list of exact package names, then `*`. | Check failure rates, latency and memory. Confirm a failed remote build never runs locally. Roll back the builder digest independently. |
+| 8 | Set `BUILDER_PACKAGES` to a comma-separated list of exact package names, then `*`. | Check failure rates, latency and memory. Confirm a failed remote build never runs locally. Roll back the builder on its own, as [Provisioning](#provisioning) describes. |
 | 9 | Optionally set the builder module’s `noxcturnal_packages` for selected versioned handles. | Test the native addon on Linux x64 and compare behavior on every supported SDK. Check TSX, worklets, Router and codegen. |
 
 Ship Redis failure caching separately from the worker change. Before enabling workers, pin a release of `smolpm` that supports `signal` and `maxPackumentBytes`. Pass the build signal and a decoded metadata limit to [`createRegistry`](../snackager/src/builder/registry.ts). Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
 
-Complete the first two [provisioning steps](#provisioning) before merging the manifest that selects the `snackager` service account. Merges deploy to staging automatically. Keep the local runner available for rollback through the first week at full traffic.
+Complete the first two [provisioning steps](#provisioning) before merging the manifest that selects the `snackager` service account, and the third before merging the workflow that deploys the builder. Merges deploy to staging automatically. Keep the local runner available for rollback through the first week at full traffic.
 
 ## Provisioning
 
-Use Atlantis for each Terraform change. The [Snack workflow](../.github/workflows/snackager.yml) records the pushed image reference in its job summary.
+Use Atlantis for each Terraform change. Each deployment from the [Snack workflow](../.github/workflows/snackager.yml) deploys the image it builds to the builder in the same environment, then to the API.
 
 1. In [terraform-iam](https://github.com/expo/terraform-iam), create the API and builder identities. Keep `snackager_invokers` empty. Review the Atlantis deployer grants separately from runtime access. Check which principals inherit `run.routes.invoke` from the project or organization. An empty service policy still allows those callers.
 2. In [Universe](https://github.com/expo/universe/tree/main/infrastructure/general-central/production), create the `snackager` Kubernetes service account in each namespace on `general-central`. Check for [identical namespace and service account names](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity#identity_sameness) in other clusters sharing the workload identity pool.
-3. Set `digest` in [Universe’s Snackager project](https://github.com/expo/universe/tree/main/infrastructure/snackager) to the tested `sha256:…` value. A null digest leaves the service unprovisioned. Set `runtime = "aot"` only if the image includes the tested executable. The default is Bun JavaScript. Check that the plan preserves the S3 lifecycle rules. Promote the same digest to production.
+3. Apply [Universe’s Snackager project](https://github.com/expo/universe/tree/main/infrastructure/snackager) to create each builder service. It serves Cloud Run’s sample image until the next deployment. Set `runtime = "aot"` only if the deployed image includes the tested executable. The default is Bun JavaScript. Check that the plan preserves the S3 lifecycle rules.
 4. Add the environment to `snackager_invokers` in terraform-iam. Use the Terraform `builder_url` output as the API’s `BUILDER_URL`.
+
+To roll back the builder alone, send its traffic to the previous revision with `gcloud run services update-traffic snackager-builder-ENVIRONMENT --to-revisions=REVISION=100`. Later deployments add revisions that receive no traffic until `--to-latest` restores it.
 
 ## Comparison
 
