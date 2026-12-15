@@ -132,16 +132,25 @@ jobs:
         env:
           SKAFFOLD_PUSH_IMAGE: 'true'
 
-      # Check that the service Universe creates exists first, because `gcloud run services update --image` creates a missing one
+      # Describe the service Universe creates before updating it, because `gcloud run services update --image` creates a missing one
       - name: 🚀 Deploy the Cloud Run builder
+        id: builder
         working-directory: ./
         run: |
-          gcloud run services describe snackager-builder-staging --format=none
+          url="$(gcloud run services describe snackager-builder-staging --format='value(status.url)')"
+          test -n "$url"
           image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
           gcloud run services update snackager-builder-staging \
             --image="$image" \
             --command=/usr/local/bin/bun \
             --args=--no-env-file,/app/snackager/build/builder/server.js
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: 📋 Point snackager at the Cloud Run builder
+        run: kustomize edit add configmap snackager-config --from-literal=BUILDER_URL="$BUILDER_URL"
+        working-directory: snackager/k8s/staging
+        env:
+          BUILDER_URL: ${{ steps.builder.outputs.url }}
 
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"
@@ -190,16 +199,25 @@ jobs:
           ENVIRONMENT: production
           SKAFFOLD_PUSH_IMAGE: 'true'
 
-      # Check that the service Universe creates exists first, because `gcloud run services update --image` creates a missing one
+      # Describe the service Universe creates before updating it, because `gcloud run services update --image` creates a missing one
       - name: 🚀 Deploy the Cloud Run builder
+        id: builder
         working-directory: ./
         run: |
-          gcloud run services describe snackager-builder-production --format=none
+          url="$(gcloud run services describe snackager-builder-production --format='value(status.url)')"
+          test -n "$url"
           image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
           gcloud run services update snackager-builder-production \
             --image="$image" \
             --command=/usr/local/bin/bun \
             --args=--no-env-file,/app/snackager/build/builder/server.js
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: 📋 Point snackager at the Cloud Run builder
+        run: kustomize edit add configmap snackager-config --from-literal=BUILDER_URL="$BUILDER_URL"
+        working-directory: snackager/k8s/production
+        env:
+          BUILDER_URL: ${{ steps.builder.outputs.url }}
 
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"
