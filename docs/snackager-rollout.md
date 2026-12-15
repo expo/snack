@@ -27,7 +27,7 @@ Use Atlantis for each Terraform change. Each deployment from the [Snack workflow
 3. Apply [Universe’s Snackager project](https://github.com/expo/universe/tree/main/infrastructure/snackager) to create each builder service. It serves Cloud Run’s sample image until the next deployment. Set `runtime = "aot"` only if the deployed image includes the tested executable. The default is Bun JavaScript. Check that the plan preserves the S3 lifecycle rules.
 4. Add the environment to `snackager_invokers` in terraform-iam. Use the Terraform `builder_url` output as the API’s `BUILDER_URL`.
 
-To roll back the builder alone, send its traffic to the previous revision with `gcloud run services update-traffic snackager-builder-ENVIRONMENT --to-revisions=REVISION=100`. Later deployments add revisions that receive no traffic until `--to-latest` restores it.
+To roll back the builder alone, send its traffic to the previous revision with `gcloud run services update-traffic snackager-builder-ENVIRONMENT --region=us-central1 --to-revisions=REVISION=100`. Later deployments add revisions that receive no traffic until `gcloud run services update-traffic snackager-builder-ENVIRONMENT --region=us-central1 --to-latest` restores it.
 
 ## Comparison
 
