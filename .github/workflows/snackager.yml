@@ -132,9 +132,16 @@ jobs:
         env:
           SKAFFOLD_PUSH_IMAGE: 'true'
 
-      - name: Record image for the Cloud Run rollout
+      # Check that the service Universe creates exists first, because `gcloud run services update --image` creates a missing one
+      - name: 🚀 Deploy the Cloud Run builder
         working-directory: ./
-        run: jq -r '.builds[].tag' snackager/build.json >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          gcloud run services describe snackager-builder-staging --format=none
+          image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
+          gcloud run services update snackager-builder-staging \
+            --image="$image" \
+            --command=/usr/local/bin/bun \
+            --args=--no-env-file,/app/snackager/build/builder/server.js
 
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"
@@ -183,9 +190,16 @@ jobs:
           ENVIRONMENT: production
           SKAFFOLD_PUSH_IMAGE: 'true'
 
-      - name: Record image for the Cloud Run rollout
+      # Check that the service Universe creates exists first, because `gcloud run services update --image` creates a missing one
+      - name: 🚀 Deploy the Cloud Run builder
         working-directory: ./
-        run: jq -r '.builds[].tag' snackager/build.json >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          gcloud run services describe snackager-builder-production --format=none
+          image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
+          gcloud run services update snackager-builder-production \
+            --image="$image" \
+            --command=/usr/local/bin/bun \
+            --args=--no-env-file,/app/snackager/build/builder/server.js
 
       - name: 📋 Add change cause
         run: kustomize edit add annotation kubernetes.io/change-cause:"Github Actions deploying $GITHUB_SHA at $(date)"

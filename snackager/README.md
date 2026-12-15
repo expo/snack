@@ -58,7 +58,7 @@ You can specify a semver range in `[version]`, e.g. - `^12.4.5`, or omit it to g
 
 If the module is not bundled yet, the API returns a JSON object with `{ pending: true }` and kicks off the bundling. If the module is already bundled, the API returns a JSON object containing the exact version, hash and list of dependencies of the module. The module can be fetched from S3.
 
-With `SNACKAGER_GZIP=1` enabled, Snackager stores JavaScript and source maps in S3 with `Content-Encoding: gzip` when compression saves space. Use `curl --compressed` to read either compressed or plain bundles over HTTP.
+With [artifact compression](../docs/snackager-rollout.md) enabled, Snackager stores JavaScript and source maps in S3 with `Content-Encoding: gzip` when compression saves space. Use `curl --compressed` to read either compressed or plain bundles over HTTP.
 
 The code is transpiled and bundled with `webpack` and `expo` preset. Any dependencies of the library are bundled as well except `react`, `react-native` and `expo`. To use the code, you'd do something like this:
 
