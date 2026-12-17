@@ -24,7 +24,7 @@ These programs build a package:
 
 The Snackager API resolves versions, checks S3 and claims a build in Redis. It passes the package, platforms, public asset base and SDK dependency versions to the [supervisor](../snackager/src/builder/supervisor.ts), with an [ID token for the service URI](https://docs.cloud.google.com/run/docs/authenticating/service-to-service) from the GKE metadata server through Workload Identity.
 
-[Cloud Run](https://docs.cloud.google.com/run/docs/code-execution) can reuse the supervisor across requests. Each request gets a fresh sandbox through [`sandbox do`](https://docs.cloud.google.com/run/docs/reference/sandbox-cli). Its flags are literals apart from a random sandbox name, and everything specific to a job reaches the sandboxed bundler inside the job on stdin. Each instance accepts one build at a time, and the supervisor refuses to start without the launcher. Every image carries the supervisor and the sandboxed bundler, compiled ahead of time by the image’s Bun. The Snackager builder’s service account needs no project roles. A build in a Snackager API pod, whether in the Snackager API’s own process or in a bundler process, shares the pod’s privileges and is only a migration step.
+[Cloud Run](https://docs.cloud.google.com/run/docs/code-execution) can reuse the supervisor across requests. Each request gets a fresh sandbox through [`sandbox do`](https://docs.cloud.google.com/run/docs/reference/sandbox-cli). Its flags are literals apart from a random sandbox name, and everything specific to a job reaches the sandboxed bundler inside the job on stdin. Each instance accepts one build at a time, and the supervisor refuses to start without the launcher. Every image carries the supervisor and the sandboxed bundler, compiled ahead of time by the image’s Bun. The Snackager builder’s service account needs no project roles. The sandbox has no network or credentials.
 
 ## Build boundary
 
@@ -32,10 +32,10 @@ The [sandboxed bundler](../snackager/src/builder/bundler.ts) asks the supervisor
 
 [Frames](../snackager/src/builder/protocol.ts) start with two big-endian 32-bit byte counts for the JSON header and binary body. Log output goes to stderr. The HTTP response uses the same format and ends with a success or error frame.
 
-The supervisor checks paths, platforms, duplicate files and total size. It gzips JavaScript and maps at level 6 when that saves space. The Snackager API verifies the received encoding and decoded size before writing anything. Each build allows 2,000 files and 64 MiB each of transmitted and decoded data. Every requested platform needs a `bundle.js`.
+The supervisor checks paths, platforms, duplicate files and total size. With `SNACKAGER_GZIP=1`, which the Snackager builder module sets, it gzips JavaScript and maps at level 6 when that saves space. The Snackager API verifies the received encoding and decoded size before writing anything. Each build allows 2,000 files and 64 MiB each of transmitted and decoded data. Every requested platform needs a `bundle.js`.
 
 ## Publication
 
-Only the Snackager API publishes. It uploads the exact received bytes and sets `Content-Encoding: gzip` on compressed objects. It waits for every file upload before writing redirects and completion markers. Redis records completion or failure after writes settle. A transport error never selects another runtime.
+Only the Snackager API publishes. It uploads the exact received bytes and sets `Content-Encoding: gzip` on compressed objects. It waits for every file upload before writing redirects and completion markers. Redis records completion or failure after writes settle. When the Snackager builder fails, the build fails; the Snackager API never falls back to building the package itself.
 
 The [optional loader](../snackager/src/bundler/transformLoader.ts) uses noxcturnal only for selected versioned packages. Babel handles worklets, Expo Router, React Native codegen and unsupported transforms. The sandboxed bundler keeps class lowering enabled.

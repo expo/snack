@@ -8,9 +8,7 @@ import { writeFrame } from '../../builder/protocol';
 import type { BuildJob } from '../../builder/runBuild';
 
 const runBuild = mock();
-const runBundler = mock();
 mock.module('../../builder/runBuild', () => ({ runBuild }));
-mock.module('../../builder/runBundler', () => ({ runBundler }));
 const { buildPackage }: typeof import('../buildClient') = require('../buildClient');
 
 const url = 'https://snackager-builder-test.run.app';
@@ -23,12 +21,7 @@ const job: BuildJob = {
 };
 
 beforeEach(() => {
-  process.env = {
-    ...process.env,
-    BUILDER_URL: url,
-    BUILDER_PACKAGES: 'fixture',
-  };
-  delete process.env.SNACKAGER_BUILD_RUNTIME;
+  process.env = { ...process.env, BUILDER_URL: url, NODE_ENV: 'test' };
 });
 
 it('uses the service URI as audience and keeps the exact encoded body', async () => {
@@ -62,8 +55,8 @@ it('uses the service URI as audience and keeps the exact encoded body', async ()
   );
 });
 
-it('leaves traffic local until packages are selected', async () => {
-  delete process.env.BUILDER_PACKAGES;
+it('builds in this process without a Snackager builder URL', async () => {
+  delete process.env.BUILDER_URL;
   runBuild.mockResolvedValue([]);
   const request = spyOn(global, 'fetch');
   await buildPackage(job);
@@ -71,9 +64,16 @@ it('leaves traffic local until packages are selected', async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+it('refuses to build in a deployed Snackager API without a Snackager builder URL', async () => {
+  delete process.env.BUILDER_URL;
+  process.env.NODE_ENV = 'production';
+  const request = spyOn(global, 'fetch');
+  await expect(buildPackage(job)).rejects.toThrow('BUILDER_URL is not set');
+  expect(runBuild).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('never builds in the Snackager API pod when the token or the remote build fails', async () => {
-  process.env.BUILDER_PACKAGES = '*';
-  process.env.SNACKAGER_BUILD_RUNTIME = 'bun';
   const request = spyOn(global, 'fetch')
     .mockResolvedValueOnce(new Response(null, { status: 404 }))
     .mockResolvedValueOnce(new Response('fixture'))
@@ -82,5 +82,4 @@ it('never builds in the Snackager API pod when the token or the remote build fai
   expect(request).toHaveBeenCalledTimes(1);
   await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 503');
   expect(runBuild).not.toHaveBeenCalled();
-  expect(runBundler).not.toHaveBeenCalled();
 });
