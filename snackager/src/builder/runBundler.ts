@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -10,6 +10,7 @@ import { receiveArtifacts, type Artifact } from './artifacts';
 import { maxJobBytes, maxOutputBytes, MiB, readFrames, writeFrame } from './protocol';
 import { serveRegistry } from './registry';
 import type { BuildJob } from './runBuild';
+import { UnbundleablePackageError } from '../errors';
 
 export const sandbox = '/usr/local/gcp/bin/sandbox';
 const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
@@ -33,6 +34,8 @@ export async function runBundler(
   const deadline = AbortSignal.timeout(330_000);
   const cancelled = AbortSignal.any([controller.signal, deadline, ...(signal ? [signal] : [])]);
   try {
+    // Read the count before the abort check: no await may come between the check and the listener
+    const oomKills = isolated ? await countOomKills() : undefined;
     cancelled.throwIfAborted();
     // Pass per-job settings in the job on stdin and keep every flag but the sandbox name a literal.
     // The launcher reads a bare `--env=KEY` as a copy of the supervisor's own variable, so no flag
@@ -108,6 +111,9 @@ export async function runBundler(
           },
         );
       }
+      if (oomKills !== undefined && ((await countOomKills()) ?? 0) > oomKills) {
+        throw new UnbundleablePackageError('Bundling ran out of memory');
+      }
       throw cancelled.reason;
     } finally {
       cancelled.removeEventListener('abort', stop);
@@ -117,6 +123,16 @@ export async function runBundler(
       await rm(directory, { recursive: true, force: true });
     }
   }
+}
+
+// Read how many processes the kernel's out-of-memory killer has killed since boot. A gen2 Cloud Run
+// instance is a microVM with its own kernel, and the Snackager builder takes one request per
+// instance, so a rise during a build means its sandbox ran out of the instance's memory. See
+// https://docs.cloud.google.com/run/docs/configuring/execution-environments
+async function countOomKills(): Promise<number | undefined> {
+  const vmstat = await readFile('/proc/vmstat', 'utf8').catch(() => '');
+  const match = /^oom_kill (\d+)$/m.exec(vmstat);
+  return match ? Number(match[1]) : undefined;
 }
 
 function bundlerCommand(isolated: boolean): string[] {

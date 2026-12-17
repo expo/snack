@@ -36,7 +36,7 @@ export default async function bundle(req: Request, res: Response): Promise<void>
     } else if (e instanceof UnbundleablePackageError) {
       res.status(422);
       res.end(
-        `${e.message}. This package cannot be bundled for the Snack runtime because it depends on modules that are unavailable in the browser or on native platforms. Try using a different package that supports the target platforms.`,
+        `${e.message}. This package cannot be bundled for the Snack runtime. Try another version, or a different package that supports the target platforms.`,
       );
     } else if (e instanceof UnsupportedVersionPackageError) {
       res.status(422);
