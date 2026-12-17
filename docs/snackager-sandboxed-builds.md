@@ -28,7 +28,7 @@ The Snackager API resolves versions, checks S3 and claims a build in Redis. It p
 
 ## Build boundary
 
-The [sandboxed bundler](../snackager/src/builder/bundler.ts) asks the supervisor to resolve npm packages and stream tarballs over stdin and stdout. The supervisor downloads only previously resolved tarballs from the npm or Yarn registry. It rejects redirects, limits lookups and downloads to 1,000 each and caps tarball traffic at 256 MiB per build. Cancellation and the 330-second deadline trigger cleanup before the 360-second service timeout.
+The [sandboxed bundler](../snackager/src/builder/bundler.ts) asks the supervisor to resolve npm packages and stream tarballs over stdin and stdout. The supervisor downloads only previously resolved tarballs from the npm or Yarn registry. It rejects redirects, limits lookups and downloads to 1,000 each and caps tarball traffic at 256 MiB per build. Cancellation and the 330-second deadline trigger cleanup before the 360-second service timeout. The sandbox shares the instance’s memory. When a build exceeds it, the kernel kills only the sandbox; the supervisor reports that the package ran out of memory, and the Snackager API caches that failure for a day.
 
 [Frames](../snackager/src/builder/protocol.ts) start with two big-endian 32-bit byte counts for the JSON header and binary body. Log output goes to stderr. The HTTP response uses the same format and ends with a success or error frame.
 
