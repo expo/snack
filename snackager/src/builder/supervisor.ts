@@ -38,7 +38,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 
   response.setHeader('Content-Type', 'application/octet-stream');
   try {
-    const files = await runBundler(job, 'sandbox', controller.signal);
+    const files = await runBundler(job, controller.signal);
     for (const { platform, path, encoding, body } of files) {
       await writeFrame(response, { type: 'file', platform, path, encoding }, body);
     }
