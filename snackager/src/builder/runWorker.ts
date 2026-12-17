@@ -116,7 +116,15 @@ function workerCommand(isolated: boolean): string[] {
   switch (process.env.SNACKAGER_BUILD_RUNTIME ?? 'bun') {
     case 'node':
       if (!isolated && !process.versions.bun) {
-        return [process.execPath, '--openssl-legacy-provider', entry];
+        // Cap the heap so a large build fails alone instead of exceeding the container's memory
+        // limit, which stops every process in the container, the API included. 40% leaves room
+        // for the API and a second build.
+        return [
+          process.execPath,
+          '--openssl-legacy-provider',
+          '--max-old-space-size-percentage=40',
+          entry,
+        ];
       }
       break;
     case 'bun':

@@ -5,7 +5,7 @@
 | Release | Change | Check |
 |---|---|---|
 | 1 | Keep the Node API and in-process build. Deploy the [publication fix](../snackager/src/utils/publishBundle.ts) separately. | Fail a file upload. Other writes settle and neither redirects nor completion markers advance. |
-| 2 | Set `SNACKAGER_BUILD_RUNTIME=node` in the API environment. | Check that the child environment excludes API secrets. Check cancellation, cleanup and peak memory with concurrent builds in the 5 GiB pod. |
+| 2 | Set `SNACKAGER_BUILD_RUNTIME=node` in the API environment. | Check that the child environment excludes API secrets. Check cancellation, cleanup and peak memory with concurrent builds within the pod’s memory limit, which the production autoscaler adjusts. Compare decoded bytes and failure types with in-process builds. |
 | 3 | Change only `SNACKAGER_BUILD_RUNTIME` to `bun`. | Compare decoded bytes and failure types with release 2. |
 | 4 | Select the [`bun-api` Docker target](../snackager/Dockerfile) in [Skaffold](../snackager/skaffold.yaml). | Check health, version, CORS, Redis, S3, error reporting and connection reuse through the load balancer. |
 | 5 | When a tagged compiler supports the hardening flags, pin its Alpine image by digest, build with `compile_worker=1`, then select `SNACKAGER_BUILD_RUNTIME=aot`. | Compare the compiled worker with Bun JavaScript. Keep JavaScript if the compiler or checks are unavailable. |
@@ -14,7 +14,7 @@
 | 8 | Set `BUILDER_PACKAGES` to a comma-separated list of exact package names, then `*`. | Check failure rates, latency and memory. Confirm a failed remote build never runs locally. Roll back the builder on its own, as [Provisioning](#provisioning) describes. |
 | 9 | Optionally set the builder module’s `noxcturnal_packages` for selected versioned handles. | Test the native addon on Linux x64 and compare behavior on every supported SDK. Check TSX, worklets, Router and codegen. |
 
-Ship Redis failure caching separately from the worker change. Before enabling workers, pin a release of `smolpm` that supports `signal` and `maxPackumentBytes`. Pass the build signal and a decoded metadata limit to [`createRegistry`](../snackager/src/builder/registry.ts). Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
+Ship Redis failure caching separately from the worker change. Workers use the pinned `smolpm` canary, whose [`createRegistry`](../snackager/src/builder/registry.ts) accepts no cancellation signal or metadata limit. Cancelling a build stops its worker, but its pending metadata lookups keep running until they settle, and package metadata is parsed whatever its size. In-process builds have the same limits. When `smolpm` publishes a release that supports `signal` and `maxPackumentBytes`, pin it and pass the build signal and a decoded metadata limit to `createRegistry`. Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
 
 Complete the first two [provisioning steps](#provisioning) before merging the manifest that selects the `snackager` service account, and the third before merging the workflow that deploys the builder. Merges deploy to staging automatically. Keep the local runner available for rollback through the first week at full traffic.
 
