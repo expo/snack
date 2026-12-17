@@ -19,7 +19,7 @@ Client --> Snackager (Bun, GKE) <--> Redis
 
 The API resolves versions, checks S3 and claims a build in Redis. It passes the package, platforms, public asset base and SDK dependency versions to the [builder](../snackager/src/builder/server.ts). The Google authentication library obtains an [ID token for the service URI](https://docs.cloud.google.com/run/docs/authenticating/service-to-service) through Workload Identity.
 
-[Cloud Run](https://docs.cloud.google.com/run/docs/code-execution) can reuse the HTTP server. Each request gets a fresh sandbox through [`sandbox do`](https://docs.cloud.google.com/run/docs/reference/sandbox-cli). Each instance accepts one build at a time and refuses to start without the launcher. The builder service account needs no project roles. The sandbox has no network or credentials. A child on GKE shares the pod’s privileges and is only a migration step.
+[Cloud Run](https://docs.cloud.google.com/run/docs/code-execution) can reuse the HTTP server. Each request gets a fresh sandbox through [`sandbox do`](https://docs.cloud.google.com/run/docs/reference/sandbox-cli). Its flags are literals apart from a random sandbox name, and everything specific to a job reaches the worker inside the job on stdin. Each instance accepts one build at a time and refuses to start without the launcher. The builder service account needs no project roles. The sandbox has no network or credentials. A child on GKE shares the pod’s privileges and is only a migration step.
 
 ## Build boundary
 

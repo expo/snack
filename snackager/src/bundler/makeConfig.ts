@@ -26,6 +26,7 @@ type Options = {
   platform: string;
   reanimatedPlugin?: boolean;
   expoRouterPlugin?: boolean;
+  noxcturnal?: boolean;
 };
 
 export default ({
@@ -37,12 +38,13 @@ export default ({
   platform,
   reanimatedPlugin,
   expoRouterPlugin,
+  noxcturnal,
 }: Options): webpack.Configuration => {
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
   // These plugins need the original AST before any other transform runs
   const scriptLoader =
-    process.env.SNACKAGER_NOXCTURNAL === '1' && !reanimatedPlugin && !expoRouterPlugin
+    noxcturnal && !reanimatedPlugin && !expoRouterPlugin
       ? require.resolve('./transformLoader')
       : require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');

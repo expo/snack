@@ -25,6 +25,7 @@ type UnsafeOptions = {
   externals: string[]; // array of peerDependencies. e.g. `["graphql"]`
   platforms: string[];
   installed?: InstalledPackage;
+  noxcturnal?: boolean;
 };
 
 type Options = {
@@ -36,6 +37,7 @@ type Options = {
   platforms: string[];
   nativeModules?: Record<string, string> | null;
   installed?: InstalledPackage;
+  noxcturnal?: boolean;
 };
 
 type ResolvedEntry = {
@@ -52,6 +54,7 @@ async function packageBundleUnsafe({
   platforms,
   base,
   installed,
+  noxcturnal,
 }: UnsafeOptions): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   const packageDir = installed?.cwd ?? cwd;
   if (!packageDir) {
@@ -146,6 +149,7 @@ async function packageBundleUnsafe({
 
       // Enable `require.context` and special environment variables replacements for Expo Router
       expoRouterPlugin: pkg.name.startsWith('expo-router'),
+      noxcturnal,
     }),
   );
 
@@ -247,6 +251,7 @@ export default (async function packageBundle({
   base,
   nativeModules,
   installed,
+  noxcturnal,
 }: Options): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   let externals = Object.keys(externalDependencies);
   const logMetadata = { pkg };
@@ -262,6 +267,7 @@ export default (async function packageBundle({
         platforms,
         base,
         installed,
+        noxcturnal,
       });
       initialPlatforms.forEach((platform) => {
         if (!files[platform]) {

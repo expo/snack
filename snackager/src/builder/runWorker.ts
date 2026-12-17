@@ -12,13 +12,16 @@ import { serveRegistry } from './registry';
 import type { BuildJob } from './runBuild';
 
 export const sandbox = '/usr/local/gcp/bin/sandbox';
+const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 
 export async function runWorker(
   job: BuildJob,
   location: 'local' | 'sandbox',
   signal?: AbortSignal,
 ): Promise<Artifact[]> {
-  const input = Buffer.from(JSON.stringify(job));
+  // Overwrite any value from the API, because only the builder's settings choose the transformer
+  const noxcturnal = job.versioned && noxcturnalPackages.has(job.pkg.name);
+  const input = Buffer.from(JSON.stringify({ ...job, noxcturnal }));
   if (input.length > maxJobBytes) {
     throw new Error('Build job exceeds 1 MiB.');
   }
@@ -26,32 +29,37 @@ export async function runWorker(
   const command = workerCommand(isolated);
   const name = 'job-' + randomUUID();
   const directory = isolated ? '/tmp' : await mkdtemp(path.join(os.tmpdir(), 'snackager-'));
-  const environment = {
-    NODE_ENV: 'production',
-    SNACKAGER_WORKER: '1',
-    HOME: directory,
-    TMPDIR: directory,
-    PATH: '/usr/local/bin:/usr/bin:/bin',
-    SNACKAGER_NOXCTURNAL:
-      job.versioned && process.env.NOXCTURNAL_PACKAGES?.split(',').includes(job.pkg.name)
-        ? '1'
-        : '0',
-  };
   const controller = new AbortController();
   const deadline = AbortSignal.timeout(330_000);
   const cancelled = AbortSignal.any([controller.signal, deadline, ...(signal ? [signal] : [])]);
   try {
     cancelled.throwIfAborted();
+    // Pass per-job settings in the job on stdin and keep every flag but the sandbox name a literal.
+    // The launcher reads a bare `--env=KEY` as a copy of the builder's own variable, so no flag may
+    // come from job data.
     const child = isolated
       ? spawn(sandbox, [
           'do',
           '--sandbox-name=' + name,
           '--workdir=/tmp',
-          ...Object.entries(environment).map(([key, value]) => '--env=' + key + '=' + value),
+          '--env=NODE_ENV=production',
+          '--env=SNACKAGER_WORKER=1',
+          '--env=HOME=/tmp',
+          '--env=TMPDIR=/tmp',
+          '--env=PATH=/usr/local/bin:/usr/bin:/bin',
           '--',
           ...command,
         ])
-      : spawn(command[0], command.slice(1), { cwd: directory, env: environment });
+      : spawn(command[0], command.slice(1), {
+          cwd: directory,
+          env: {
+            NODE_ENV: 'production',
+            SNACKAGER_WORKER: '1',
+            HOME: directory,
+            TMPDIR: directory,
+            PATH: '/usr/local/bin:/usr/bin:/bin',
+          },
+        });
 
     const exited = new Promise<number | null>((resolve) => {
       child.once('error', (e) => {
