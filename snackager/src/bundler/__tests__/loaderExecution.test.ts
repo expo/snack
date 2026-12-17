@@ -99,11 +99,13 @@ it.each([
 });
 
 it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () => {
-  process.env.SNACKAGER_NOXCTURNAL = '1';
   writePackageManifest({ main: './entry.tsx' });
   writeFixtureFile('entry.tsx', 'const n: number = 42; module.exports = <View title={n} />;');
-  const files = await bundleFixturePackage();
+  const babel = await bundleFixturePackage();
+  const files = await bundleFixturePackage({ noxcturnal: true });
   expect(files.web['bundle.js'].toString()).toContain('react/jsx-runtime');
+  // Babel also emits the automatic runtime, so check that the option changed the transformer
+  expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
 });
 
 it('keeps a failed SDK lookup retryable when resolving a missing dependency', async () => {
@@ -140,11 +142,11 @@ it('bundles TypeScript and assets with the configured loaders on all platforms',
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
-it.each(['0', '1'])('uses Babel for worklets with SNACKAGER_NOXCTURNAL=%s', async (enabled) => {
-  process.env.SNACKAGER_NOXCTURNAL = enabled;
+it.each([false, true])('uses Babel for worklets with noxcturnal set to %s', async (noxcturnal) => {
   writeFixtureFile('index.js', 'module.exports = function worklet() { "worklet"; return 42; };');
   const files = await bundleFixturePackage({
     externalDependencies: { 'react-native-reanimated': '*' },
+    noxcturnal,
   });
   expect(files.web['bundle.js'].toString()).toContain('__workletHash');
 });
@@ -253,11 +255,7 @@ it('observes Babel configuration execution when discovery is enabled', async () 
 
 beforeEach(() => {
   // Use the worker's in-process minifier for these single-file bundles
-  process.env = {
-    ...process.env,
-    SNACKAGER_WORKER: '1',
-    SNACKAGER_NOXCTURNAL: '0',
-  };
+  process.env = { ...process.env, SNACKAGER_WORKER: '1' };
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-loaders-')));
   process.on(executionEvent, recordExecution);
   writePackageManifest();

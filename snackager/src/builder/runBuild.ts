@@ -13,6 +13,8 @@ export type BuildJob = {
   base: string;
   nativeModules?: Record<string, string> | null;
   versioned: boolean;
+  // Set by the builder from NOXCTURNAL_PACKAGES; the API leaves it out
+  noxcturnal?: boolean;
 };
 
 export async function runBuild(job: BuildJob, registry?: Registry): Promise<Artifact[]> {
