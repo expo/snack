@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import fs from 'fs';
 import process from 'node:process';
+import vm from 'node:vm';
 import os from 'os';
 import path from 'path';
 import { UnsupportedSpecifierError } from 'smolpm';
@@ -106,6 +107,33 @@ it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () 
   expect(files.web['bundle.js'].toString()).toContain('react/jsx-runtime');
   // Babel also emits the automatic runtime, so check that the option changed the transformer
   expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
+});
+
+it('lowers async functions with noxcturnal so older Hermes versions can run the bundle', async () => {
+  writeFixtureFile(
+    'index.js',
+    'module.exports = async function load() { await null; return 42; };',
+  );
+  // Builds install @babel/runtime beside the package for the helpers both transformers import
+  fs.cpSync(
+    path.dirname(require.resolve('@babel/runtime/package.json')),
+    path.join(root, 'node_modules/@babel/runtime'),
+    { recursive: true },
+  );
+  const babel = await bundleFixturePackage();
+  const files = await bundleFixturePackage({ noxcturnal: true });
+  // Babel also lowers async functions, so check that noxcturnal transformed the module
+  expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
+  const code = files.web['bundle.js'].toString();
+  expect(code).not.toMatch(/\basync\b/);
+  // Load the bundle as the Snack runtime does, with CommonJS module and exports objects
+  const module = { exports: {} as { fixture?: () => Promise<number> } };
+  vm.runInThisContext('(function (module, exports, require) {' + code + '\n})')(
+    module,
+    module.exports,
+    require,
+  );
+  expect(await module.exports.fixture!()).toBe(42);
 });
 
 it('keeps a failed SDK lookup retryable when resolving a missing dependency', async () => {

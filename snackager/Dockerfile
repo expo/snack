@@ -56,6 +56,23 @@ RUN yarn turbo build --filter "{./snackager}..." && \
   yarn install --frozen-lockfile --production --ignore-scripts
 
 
+# --- Worker - Compile the build worker ahead of time
+FROM base AS worker
+WORKDIR /app
+COPY --from=deploy /app .
+WORKDIR /app/snackager
+# Pin a canary, because no Bun release has `bun compile` yet
+ARG bun_compiler_version=1.4.5-canary.20261216.1
+ARG bun_compiler_sha512=4b724b6cfc0d4177646d8ee1a168952fcaf929536ce9ce7dfd9ea1c56dabf9c90b45d55937ba6fe50d4e91d802c53da766fce28b0a2f49ff978ed1b0822cd47d
+RUN cd /tmp && \
+  npm pack "@oven/bun-linux-x64-musl@$bun_compiler_version" && \
+  echo "$bun_compiler_sha512  oven-bun-linux-x64-musl-$bun_compiler_version.tgz" | sha512sum -c - && \
+  tar -xzf "oven-bun-linux-x64-musl-$bun_compiler_version.tgz" && \
+  install -m 755 package/bin/bun /usr/local/bin/bun-compiler && \
+  rm -rf package "oven-bun-linux-x64-musl-$bun_compiler_version.tgz"
+RUN BUN_COMPILER=/usr/local/bin/bun-compiler scripts/compile-worker.sh
+
+
 # --- Runtime - Use the same built files for both API runtimes
 FROM base AS runtime
 WORKDIR /app
@@ -69,8 +86,7 @@ COPY --from=deploy /app .
 WORKDIR /app/snackager
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-ARG compile_worker=0
-RUN if [ "$compile_worker" = 1 ]; then scripts/compile-worker.sh; fi
+COPY --from=worker /app/snackager/build/builder/snackager-build build/builder/snackager-build
 
 FROM runtime AS bun-api
 ENV NODE_OPTIONS=""
