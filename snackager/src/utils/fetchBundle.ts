@@ -5,9 +5,10 @@ import raven from 'raven';
 import { UnsupportedSpecifierError } from 'smolpm';
 
 import { buildPackage } from './buildClient';
-import { finishBuild, isBuildPending, startBuild } from './buildStatus';
+import { finishBuild, isBuildPending, startBuild, waitForBuild } from './buildStatus';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
+import { waitAtMost } from './waitAtMost';
 import getCachePrefix from '../cache-busting';
 import config from '../config';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
@@ -26,9 +27,19 @@ type Options = {
   latestHash?: string | null;
   versionSnackager: boolean;
   sdkVersion?: string;
+  // When to answer `pending` at the latest, in performance.now() milliseconds
+  answerBy: number;
 };
 
 const client = createRedisClient();
+
+// Hold a request for a package that is being built until its build ends, for at most this long. A
+// longer build finishes in the background. The limit fits the load balancer's 60-second connection
+// draining, so a stopping pod answers the requests it holds, and stays well below its 120-second
+// timeout. snack-sdk's DependencyResolver asks again 5 seconds after each `pending`, so holding
+// each request keeps an old client asking for about 27 minutes, past the Snackager builder's
+// 330-second deadline.
+export const answerWithinMs = 50_000;
 
 type BundlePending = {
   name: string;
@@ -47,18 +58,20 @@ type BundleResolved = {
 
 export type BundleResponse = BundlePending | BundleResolved;
 
-export default async function fetchBundle({
-  pkg,
-  version,
-  deep = null,
-  platforms,
-  rebuild,
-  dependencies, // peerDependencies
-  hash,
-  latestHash = null,
-  versionSnackager,
-  sdkVersion,
-}: Options): Promise<BundleResponse> {
+export default async function fetchBundle(options: Options): Promise<BundleResponse> {
+  const {
+    pkg,
+    version,
+    deep = null,
+    platforms,
+    rebuild,
+    dependencies, // peerDependencies
+    hash,
+    latestHash = null,
+    versionSnackager,
+    sdkVersion,
+    answerBy,
+  } = options;
   const fullName = `${pkg.name}${deep ? `/${deep}` : ''}`;
   const cachePrefix = getCachePrefix(fullName);
   const buildStatusRedisId =
@@ -76,11 +89,23 @@ export default async function fetchBundle({
   const peerDependencies =
     fullName === pkg.name ? dependencies : { ...dependencies, [pkg.name]: version };
 
+  // Another request is building the package: wait for its build, then look again, so its files or
+  // its cached failure answer this request
+  async function waitForOtherBuild(): Promise<BundleResponse> {
+    if (
+      performance.now() < answerBy &&
+      (await waitForBuild(client, buildStatusRedisId, answerBy))
+    ) {
+      return fetchBundle(options);
+    }
+    logger.info(logMetadata, 'bundling is still in progress');
+    return { name: fullName, version, pending: true };
+  }
+
   const unavailable: string[] = [];
 
   if (!rebuild && (await isBuildPending(client, buildStatusRedisId))) {
-    logger.info(logMetadata, 'bundling is already in progress, waiting');
-    return { name: fullName, version, pending: true };
+    return waitForOtherBuild();
   }
 
   await Promise.all(
@@ -155,44 +180,47 @@ export default async function fetchBundle({
     rebuild,
   });
   if (!build) {
-    logger.info(logMetadata, 'bundling is already in progress, waiting');
-    return { name: fullName, version, pending: true };
+    return waitForOtherBuild();
   }
 
-  let failure: Error | undefined;
-  try {
-    const files = await buildPackage({
-      pkg,
-      deep,
-      externalDependencies: peerDependencies,
-      base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
-      platforms: unavailable,
-      nativeModules: await nativeModules(sdkVersion),
-      versioned: versionSnackager,
-    });
-    await publishBundle(files, handle, latestHandle);
-    if (latestHandle && !process.env.DEBUG_LOCAL_FILES) {
-      client.set(latestCompletedVersionRedisId, version);
+  const building = (async () => {
+    let failure: Error | undefined;
+    try {
+      const files = await buildPackage({
+        pkg,
+        deep,
+        externalDependencies: peerDependencies,
+        base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
+        platforms: unavailable,
+        nativeModules: await nativeModules(sdkVersion),
+        versioned: versionSnackager,
+      });
+      await publishBundle(files, handle, latestHandle);
+      if (latestHandle && !process.env.DEBUG_LOCAL_FILES) {
+        client.set(latestCompletedVersionRedisId, version);
+      }
+    } catch (e) {
+      failure =
+        e instanceof UnsupportedSpecifierError
+          ? new UnsupportedVersionPackageError(e.message)
+          : e instanceof Error
+          ? e
+          : new Error(String(e));
+      const isClientError =
+        failure instanceof UnbundleablePackageError ||
+        failure instanceof UnsupportedVersionPackageError;
+      const log = isClientError ? logger.warn.bind(logger) : logger.error.bind(logger);
+      log({ ...logMetadata, error: e }, `unable to bundle, caching error: ${failure.message}`);
+      if (config.sentry && !isClientError) {
+        raven.captureException(e);
+      }
+    } finally {
+      await finishBuild(client, build, failure);
     }
-  } catch (e) {
-    failure =
-      e instanceof UnsupportedSpecifierError
-        ? new UnsupportedVersionPackageError(e.message)
-        : e instanceof Error
-        ? e
-        : new Error(String(e));
-    const isClientError =
-      failure instanceof UnbundleablePackageError ||
-      failure instanceof UnsupportedVersionPackageError;
-    const log = isClientError ? logger.warn.bind(logger) : logger.error.bind(logger);
-    log({ ...logMetadata, error: e }, `unable to bundle, caching error: ${failure.message}`);
-    if (config.sentry && !isClientError) {
-      raven.captureException(e);
-    }
-  } finally {
-    await finishBuild(client, build, failure);
-  }
-
-  logger.info(logMetadata, `done! cleaning up`);
+    logger.info(logMetadata, `done! cleaning up`);
+  })();
+  await waitAtMost(building, Math.max(0, answerBy - performance.now()), (e) =>
+    logger.error({ ...logMetadata, error: e }, 'could not record the build result'),
+  );
   return { name: fullName, version: pkg.version, pending: true };
 }

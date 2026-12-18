@@ -1,4 +1,4 @@
-import fetchBundle, { BundleResponse } from './fetchBundle';
+import fetchBundle, { answerWithinMs, BundleResponse } from './fetchBundle';
 import fetchMetadata from './fetchMetadata';
 import findVersion from './findVersion';
 import type { BundleRequest } from './parseRequest';
@@ -25,6 +25,8 @@ export default async function servePackage({
   versionSnackager,
   sdkVersion,
 }: BundleRequest): Promise<BundleResponse> {
+  // Start the clock when the request arrives, as the load balancer's timeout does
+  const answerBy = performance.now() + answerWithinMs;
   const meta = await fetchMetadata(qualified, {
     scope,
     id,
@@ -51,6 +53,7 @@ export default async function servePackage({
       latestHash,
       versionSnackager,
       sdkVersion,
+      answerBy,
     });
 
     return result;
