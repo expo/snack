@@ -30,6 +30,7 @@ module.exports = (async function () {
   const secretResourceName = `projects/77257980902/secrets/${secretName}/versions/${secretVersion}`;
   const stagingSecrets = await getSecretEnv(secretResourceName);
   delete stagingSecrets['REDIS_URL']; // this is set above for the proxy
+  delete stagingEnv['BUILDER_PACKAGES']; // build in this process, because local development has no Cloud Run builder
 
   if (!stagingSecrets.EXPO_GIT_TOKEN && !processArgs.includes('env-cmd -e test')) {
     console.error(

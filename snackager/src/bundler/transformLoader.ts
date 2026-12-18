@@ -20,6 +20,8 @@ const pipeline = defineNativePipeline({
           privatePropertyInObject: true,
           destructuring: true,
           asyncGeneratorFunctions: true,
+          // Hermes before SDK 56 rejects async functions, and one bundle serves every SDK
+          asyncFunctions: true,
           exportNamespaceFrom: true,
           regexpUnicode: true,
         },

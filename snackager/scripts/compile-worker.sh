@@ -10,6 +10,5 @@ for module in babel-loader @babel/preset-typescript @react-native/babel-preset \
   set -- "$@" "$(node -p "require.resolve('$module', {paths: ['./build/bundler']})")"
 done
 
-NODE_ENV=production bun compile "$@" --tsconfig-override=./tsconfig.worker.json \
-  --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-  --aot-harden=proof-checks,ignore-told-ranges --outfile build/builder/snackager-build
+NODE_ENV=production "${BUN_COMPILER:-bun}" compile "$@" --tsconfig-override=./tsconfig.worker.json \
+  --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile build/builder/snackager-build
