@@ -24,7 +24,7 @@ async function exchange(...messages: Frame[]): Promise<Frame[]> {
   return result;
 }
 
-it('never fetches a tarball that the server did not resolve', async () => {
+it('never fetches a tarball that the supervisor did not resolve', async () => {
   const fetch = spyOn(global, 'fetch').mockRejectedValue(new Error('unexpected fetch'));
   const replies = await exchange(request, done);
   expect(replies).toMatchObject([{ header: { id: 1, type: 'error' } }]);

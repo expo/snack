@@ -27,7 +27,7 @@ export async function encodeArtifact(file: Artifact, compress: boolean): Promise
 export async function receiveArtifacts(
   frames: AsyncIterable<Frame>,
   platforms: string[],
-  source: 'sandbox' | 'builder',
+  source: 'bundler' | 'builder',
 ): Promise<Artifact[]> {
   const files: Artifact[] = [];
   const paths = new Set<string>();
@@ -45,7 +45,7 @@ export async function receiveArtifacts(
       continue;
     }
     const { platform, path } = header;
-    const encoding = source === 'sandbox' ? 'identity' : header.encoding;
+    const encoding = source === 'bundler' ? 'identity' : header.encoding;
     if (
       header.type !== 'file' ||
       typeof platform !== 'string' ||
@@ -53,7 +53,7 @@ export async function receiveArtifacts(
       typeof path !== 'string' ||
       !isSafePath(path) ||
       paths.has(platform + '/' + path) ||
-      (source === 'sandbox' && header.encoding !== undefined) ||
+      (source === 'bundler' && header.encoding !== undefined) ||
       (encoding !== 'identity' && encoding !== 'gzip') ||
       (encoding === 'gzip' && !/\.(js|map)$/.test(path))
     ) {
@@ -73,7 +73,7 @@ export async function receiveArtifacts(
     }
     const file: Artifact = { platform, path, body, encoding };
     files.push(
-      source === 'sandbox' ? await encodeArtifact(file, process.env.SNACKAGER_GZIP === '1') : file,
+      source === 'bundler' ? await encodeArtifact(file, process.env.SNACKAGER_GZIP === '1') : file,
     );
   }
 

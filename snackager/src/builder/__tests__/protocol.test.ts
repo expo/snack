@@ -54,8 +54,8 @@ it('rejects oversized frames before allocating the body', async () => {
   await expect(readFrames(Readable.from([lengths]), maxOutputBytes).next()).rejects.toThrow(/size/);
 });
 
-it('rejects a sandbox trying to choose the encoding', async () => {
-  await expect(receiveArtifacts(Readable.from([file, done]), ['ios'], 'sandbox')).rejects.toThrow(
+it('rejects a bundler trying to choose the encoding', async () => {
+  await expect(receiveArtifacts(Readable.from([file, done]), ['ios'], 'bundler')).rejects.toThrow(
     /Invalid/,
   );
 });

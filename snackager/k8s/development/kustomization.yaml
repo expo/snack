@@ -19,7 +19,7 @@ configMapGenerator:
 - name: snackager-config
   behavior: merge
   literals:
-  # Build in the pod, because minikube has no Cloud Run builder
+  # Build in the pod, because minikube has no Snackager builder
   - BUILDER_PACKAGES=
   - DEBUG_LOCAL_FILES=true
   - DISABLE_INSTRUMENTATION=1

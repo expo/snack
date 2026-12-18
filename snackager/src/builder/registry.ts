@@ -4,7 +4,7 @@ import { createRegistry, type Pkg } from 'smolpm';
 import { describeFailure, type Frame, maxJobBytes, MiB, writeFrame } from './protocol';
 import { registry as registryUrl } from './settings';
 
-// Only download tarballs from metadata this job resolved. Never accept a URL from the child.
+// Only download tarballs from metadata this job resolved. Never accept a URL from the bundler.
 export async function* serveRegistry(
   frames: AsyncIterable<Frame>,
   stdin: Writable,

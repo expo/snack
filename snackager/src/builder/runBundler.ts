@@ -14,19 +14,19 @@ import type { BuildJob } from './runBuild';
 export const sandbox = '/usr/local/gcp/bin/sandbox';
 const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 
-export async function runWorker(
+export async function runBundler(
   job: BuildJob,
   location: 'local' | 'sandbox',
   signal?: AbortSignal,
 ): Promise<Artifact[]> {
-  // Overwrite any value from the API, because only the builder's settings choose the transformer
+  // Ignore the job's value, so the NOXCTURNAL_PACKAGES of the process starting the bundler decides
   const noxcturnal = job.versioned && noxcturnalPackages.has(job.pkg.name);
   const input = Buffer.from(JSON.stringify({ ...job, noxcturnal }));
   if (input.length > maxJobBytes) {
     throw new Error('Build job exceeds 1 MiB.');
   }
   const isolated = location === 'sandbox';
-  const command = workerCommand(isolated);
+  const command = bundlerCommand(isolated);
   const name = 'job-' + randomUUID();
   const directory = isolated ? '/tmp' : await mkdtemp(path.join(os.tmpdir(), 'snackager-'));
   const controller = new AbortController();
@@ -35,15 +35,15 @@ export async function runWorker(
   try {
     cancelled.throwIfAborted();
     // Pass per-job settings in the job on stdin and keep every flag but the sandbox name a literal.
-    // The launcher reads a bare `--env=KEY` as a copy of the builder's own variable, so no flag may
-    // come from job data.
+    // The launcher reads a bare `--env=KEY` as a copy of the supervisor's own variable, so no flag
+    // may come from job data.
     const child = isolated
       ? spawn(sandbox, [
           'do',
           '--sandbox-name=' + name,
           '--workdir=/tmp',
           '--env=NODE_ENV=production',
-          '--env=SNACKAGER_WORKER=1',
+          '--env=SNACKAGER_BUNDLER=1',
           '--env=HOME=/tmp',
           '--env=TMPDIR=/tmp',
           '--env=PATH=/usr/local/bin:/usr/bin:/bin',
@@ -54,7 +54,7 @@ export async function runWorker(
           cwd: directory,
           env: {
             NODE_ENV: 'production',
-            SNACKAGER_WORKER: '1',
+            SNACKAGER_BUNDLER: '1',
             HOME: directory,
             TMPDIR: directory,
             PATH: '/usr/local/bin:/usr/bin:/bin',
@@ -88,7 +88,7 @@ export async function runWorker(
       const files = await receiveArtifacts(
         serveRegistry(frames, child.stdin, cancelled),
         job.platforms,
-        'sandbox',
+        'bundler',
       );
       const code = await exited;
       cancelled.throwIfAborted();
@@ -119,11 +119,12 @@ export async function runWorker(
   }
 }
 
-function workerCommand(isolated: boolean): string[] {
-  const entry = path.join(__dirname, 'worker.js');
-  switch (process.env.SNACKAGER_BUILD_RUNTIME ?? 'bun') {
+function bundlerCommand(isolated: boolean): string[] {
+  const entry = path.join(__dirname, 'bundler.js');
+  // Run the compiled bundler in every sandbox, so it shares the compiled supervisor's Bun build
+  switch (isolated ? 'aot' : process.env.SNACKAGER_BUILD_RUNTIME) {
     case 'node':
-      if (!isolated && !process.versions.bun) {
+      if (!process.versions.bun) {
         return [process.execPath, '--openssl-legacy-provider', entry];
       }
       break;
@@ -134,7 +135,9 @@ function workerCommand(isolated: boolean): string[] {
         entry,
       ];
     case 'aot':
-      return [path.join(__dirname, 'snackager-build')];
+      return [path.join(__dirname, 'snackager-bundler')];
   }
-  throw new Error('Invalid build runtime. Choose bun or aot for the builder.');
+  throw new Error(
+    'Invalid SNACKAGER_BUILD_RUNTIME. Set it to bun or aot, or to node when the Snackager API runs on Node.',
+  );
 }
