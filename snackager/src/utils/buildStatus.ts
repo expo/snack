@@ -38,6 +38,23 @@ export async function isBuildPending(client: RedisClient, statusKey: string): Pr
   });
 }
 
+// Wait until no build of statusKey is pending, checking every second, or until the deadline (in
+// performance.now() milliseconds). Returns whether the build ended in time.
+export async function waitForBuild(
+  client: RedisClient,
+  statusKey: string,
+  deadline: number,
+): Promise<boolean> {
+  while (await isBuildPending(client, statusKey)) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, remaining)));
+  }
+  return true;
+}
+
 // Check for a failure and claim the build in one operation. A competing request can finish
 // between the initial status check and the last S3 response.
 export async function startBuild(

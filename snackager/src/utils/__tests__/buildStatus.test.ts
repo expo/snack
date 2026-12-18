@@ -7,12 +7,14 @@ import { UnsupportedSpecifierError } from 'smolpm';
 import supertest from 'supertest';
 
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
-import { finishBuild, isBuildPending, startBuild } from '../buildStatus';
+import { finishBuild, isBuildPending, startBuild, waitForBuild } from '../buildStatus';
 
 const fetch = mock();
 const fetchMetadata = mock();
 const buildPackage = mock();
+const publishBundle = mock();
 mock.module('node-fetch', () => ({ default: fetch }));
+mock.module('../publishBundle', () => ({ publishBundle }));
 mock.module('../fetchMetadata', () => ({ default: fetchMetadata }));
 mock.module('../buildClient', () => ({ buildPackage }));
 mock.module('../../git', () => ({ default: mock() }));
@@ -46,19 +48,33 @@ describeWithRedis('build status in Redis', () => {
     };
   });
 
-  it('replays the 422 until a completed bundle is available without building again', async () => {
+  // An app on this Redis that serves one fixture package from mocked metadata
+  function fixtureApp(): {
+    app: ReturnType<typeof supertest>;
+    name: string;
+    version: string;
+    url: string;
+  } {
     // fetchBundle creates its Redis client when the app module loads
     mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
     const { default: createApp }: typeof import('../../app') = require('../../app');
-    const app = supertest(createApp());
     const name = 'fixture-' + randomUUID();
     const version = '1.0.0';
-    const url = `/bundle/${name}@${version}?platforms=ios`;
     fetchMetadata.mockResolvedValue({
       name,
       'dist-tags': { latest: version },
       versions: { [version]: { name, version, dist: { shasum: '', tarball: '' } } },
     });
+    return {
+      app: supertest(createApp()),
+      name,
+      version,
+      url: `/bundle/${name}@${version}?platforms=ios`,
+    };
+  }
+
+  it('replays the 422 until a completed bundle is available without building again', async () => {
+    const { app, name, version, url } = fixtureApp();
     fetch.mockResolvedValue(new Response(undefined, { status: 404 }));
     const failure = new UnsupportedSpecifierError(name, 'fixture-dependency', 'file:./local');
     buildPackage.mockRejectedValue(failure);
@@ -69,6 +85,50 @@ describeWithRedis('build status in Redis', () => {
     const result = await app.get(url).expect(200);
     expect(JSON.parse(result.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
     expect(buildPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds a request for a package another request is building and answers with its files', async () => {
+    const { app, name, version, url } = fixtureApp();
+    let published = false;
+    fetch.mockImplementation(
+      async () => new Response(undefined, { status: published ? 200 : 404 }),
+    );
+    publishBundle.mockImplementation(async () => {
+      published = true;
+    });
+    let buildStarted!: () => void;
+    const started = new Promise<void>((resolve) => (buildStarted = resolve));
+    let finish!: (files: never[]) => void;
+    buildPackage.mockImplementation(() => {
+      buildStarted();
+      return new Promise((resolve) => (finish = resolve));
+    });
+
+    const first = app.get(url).then((response) => response);
+    await started;
+    let secondAnswered = false;
+    const second = app.get(url).then((response) => {
+      secondAnswered = true;
+      return response;
+    });
+    // The second request checks Redis every second while the build runs, so it is still open after
+    // more than one check
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(secondAnswered).toBe(false);
+    finish([]);
+
+    expect(JSON.parse((await first).text)).toEqual({ name, version, pending: true });
+    const answer = await second;
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
+    expect(buildPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a pending build at the deadline', async () => {
+    const build = await startBuild(client, request);
+    expect(await waitForBuild(client, request.statusKey, performance.now() + 10)).toBe(false);
+    await finishBuild(client, build!);
+    expect(await waitForBuild(client, request.statusKey, performance.now())).toBe(true);
   });
 
   it.each([
