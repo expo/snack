@@ -56,8 +56,10 @@ RUN yarn turbo build --filter "{./snackager}..." && \
   yarn install --frozen-lockfile --production --ignore-scripts
 
 
-# --- Worker - Compile the build worker ahead of time
-FROM base AS worker
+# --- Compile - Build the Snackager builder's supervisor and sandboxed bundler ahead of time
+FROM base AS compile
+# Compile where the runtime image runs, because a compiled program keeps `__dirname` from compile
+# time and the supervisor finds the bundler through it
 WORKDIR /app
 COPY --from=deploy /app .
 WORKDIR /app/snackager
@@ -70,7 +72,7 @@ RUN cd /tmp && \
   tar -xzf "oven-bun-linux-x64-musl-$bun_compiler_version.tgz" && \
   install -m 755 package/bin/bun /usr/local/bin/bun-compiler && \
   rm -rf package "oven-bun-linux-x64-musl-$bun_compiler_version.tgz"
-RUN BUN_COMPILER=/usr/local/bin/bun-compiler scripts/compile-worker.sh
+RUN BUN_COMPILER=/usr/local/bin/bun-compiler scripts/compile-builder.sh
 
 
 # --- Runtime - Use the same built files for both API runtimes
@@ -86,7 +88,7 @@ COPY --from=deploy /app .
 WORKDIR /app/snackager
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=worker /app/snackager/build/builder/snackager-build build/builder/snackager-build
+COPY --from=compile /app/snackager/build/builder/snackager-supervisor /app/snackager/build/builder/snackager-bundler build/builder/
 
 FROM runtime AS bun-api
 ENV NODE_OPTIONS=""

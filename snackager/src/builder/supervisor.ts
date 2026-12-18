@@ -6,7 +6,7 @@ import validatePackageName from 'validate-npm-package-name';
 
 import { describeFailure, maxJobBytes, writeFrame } from './protocol';
 import type { BuildJob } from './runBuild';
-import { runWorker, sandbox } from './runWorker';
+import { runBundler, sandbox } from './runBundler';
 
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (request.method !== 'POST' || request.url !== '/build') {
@@ -38,7 +38,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 
   response.setHeader('Content-Type', 'application/octet-stream');
   try {
-    const files = await runWorker(job, 'sandbox', controller.signal);
+    const files = await runBundler(job, 'sandbox', controller.signal);
     for (const { platform, path, encoding, body } of files) {
       await writeFrame(response, { type: 'file', platform, path, encoding }, body);
     }

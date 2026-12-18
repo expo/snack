@@ -282,8 +282,8 @@ it('observes Babel configuration execution when discovery is enabled', async () 
 });
 
 beforeEach(() => {
-  // Use the worker's in-process minifier for these single-file bundles
-  process.env = { ...process.env, SNACKAGER_WORKER: '1' };
+  // Use the bundler's in-process minifier for these single-file bundles
+  process.env = { ...process.env, SNACKAGER_BUNDLER: '1' };
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-loaders-')));
   process.on(executionEvent, recordExecution);
   writePackageManifest();

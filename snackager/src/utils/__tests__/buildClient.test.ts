@@ -8,9 +8,9 @@ import { writeFrame } from '../../builder/protocol';
 import type { BuildJob } from '../../builder/runBuild';
 
 const runBuild = mock();
-const runWorker = mock();
+const runBundler = mock();
 mock.module('../../builder/runBuild', () => ({ runBuild }));
-mock.module('../../builder/runWorker', () => ({ runWorker }));
+mock.module('../../builder/runBundler', () => ({ runBundler }));
 const { buildPackage }: typeof import('../buildClient') = require('../buildClient');
 
 const url = 'https://snackager-builder-test.run.app';
@@ -71,7 +71,7 @@ it('leaves traffic local until packages are selected', async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
-it('never builds in the API pod when the token or the remote build fails', async () => {
+it('never builds in the Snackager API pod when the token or the remote build fails', async () => {
   process.env.BUILDER_PACKAGES = '*';
   process.env.SNACKAGER_BUILD_RUNTIME = 'bun';
   const request = spyOn(global, 'fetch')
@@ -80,7 +80,7 @@ it('never builds in the API pod when the token or the remote build fails', async
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   await expect(buildPackage(job)).rejects.toThrow('metadata server returned HTTP 404');
   expect(request).toHaveBeenCalledTimes(1);
-  await expect(buildPackage(job)).rejects.toThrow('Builder returned HTTP 503');
+  await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 503');
   expect(runBuild).not.toHaveBeenCalled();
-  expect(runWorker).not.toHaveBeenCalled();
+  expect(runBundler).not.toHaveBeenCalled();
 });

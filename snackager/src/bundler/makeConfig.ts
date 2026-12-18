@@ -66,8 +66,8 @@ export default ({
       minimizer: [
         new TerserPlugin({
           extractComments: false,
-          // The compiled worker cannot load Terser's worker script from disk
-          parallel: process.env.SNACKAGER_WORKER !== '1',
+          // The compiled bundler cannot load Terser's worker script from disk
+          parallel: process.env.SNACKAGER_BUNDLER !== '1',
         }),
       ],
     },

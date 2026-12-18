@@ -3,7 +3,7 @@ import process from 'node:process';
 import { encodeArtifact, receiveArtifacts, type Artifact } from '../builder/artifacts';
 import { maxOutputBytes, readFrames } from '../builder/protocol';
 import { runBuild, type BuildJob } from '../builder/runBuild';
-import { runWorker } from '../builder/runWorker';
+import { runBundler } from '../builder/runBundler';
 
 export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   const url = process.env.BUILDER_URL;
@@ -15,7 +15,7 @@ export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
     return remoteBuild(url, job);
   }
   if (process.env.SNACKAGER_BUILD_RUNTIME) {
-    return runWorker(job, 'local');
+    return runBundler(job, 'local');
   }
 
   const files = await runBuild(job);
@@ -44,13 +44,15 @@ async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    throw new Error(`Builder returned HTTP ${response.status}. Check Cloud Run access and logs.`);
+    throw new Error(
+      `The Snackager builder returned HTTP ${response.status}. Check Cloud Run access and logs.`,
+    );
   }
   return receiveArtifacts(readFrames(response.body, maxOutputBytes), job.platforms, 'builder');
 }
 
-// Fetch an ID token for the API's Google service account from the GKE metadata server, which Cloud
-// Run checks against the builder's invokers. See
+// Fetch an ID token for the Snackager API's Google service account from the GKE metadata server,
+// which Cloud Run checks against the Snackager builder's invokers. See
 // https://cloud.google.com/run/docs/authenticating/service-to-service#use_the_metadata_server
 async function fetchIdToken(audience: string): Promise<string> {
   const response = await fetch(
@@ -61,7 +63,7 @@ async function fetchIdToken(audience: string): Promise<string> {
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(
-      `The metadata server returned HTTP ${response.status} for an ID token. Run the API as the snackager Kubernetes service account, which Workload Identity links to a Google service account.`,
+      `The metadata server returned HTTP ${response.status} for an ID token. Run the Snackager API as the snackager Kubernetes service account, which Workload Identity links to a Google service account.`,
     );
   }
   return response.text();
