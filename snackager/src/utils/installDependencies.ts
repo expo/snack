@@ -8,6 +8,7 @@ import {
   type View,
 } from 'smolpm';
 
+import { classifyInstallFailure } from '../builder/installFailure';
 import { isExternal } from '../bundler/externals';
 import logger from '../logger';
 import { Package } from '../types';
@@ -39,6 +40,8 @@ export async function installAndMount(
     resources: options.resources,
     unpack: options.unpack,
     skip: (name) => isExternal(name) && !options.extraDeps.has(name),
+  }).catch((e: unknown) => {
+    throw classifyInstallFailure(e);
   });
 
   if (!view) {

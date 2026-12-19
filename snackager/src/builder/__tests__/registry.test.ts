@@ -34,3 +34,13 @@ it('never fetches a tarball that the supervisor did not resolve', async () => {
 it('rejects late registry traffic after a result', async () => {
   await expect(exchange(done, request)).rejects.toThrow(/Invalid registry/);
 });
+
+it('answers an invalid package name with an error that fails the build for a day', async () => {
+  const replies = await exchange(
+    { header: { type: 'pkg', id: 1, name: 'node_modules', spec: '*' }, body: Buffer.alloc(0) },
+    done,
+  );
+  expect(replies).toMatchObject([
+    { header: { id: 1, type: 'error', name: 'UnbundleablePackageError', retryable: false } },
+  ]);
+});

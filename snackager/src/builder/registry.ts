@@ -1,6 +1,7 @@
 import type { Writable } from 'node:stream';
 import { createRegistry, type Pkg } from 'smolpm';
 
+import { classifyInstallFailure } from './installFailure';
 import { describeFailure, type Frame, maxJobBytes, MiB, writeFrame } from './protocol';
 import { registry as registryUrl } from './settings';
 
@@ -56,7 +57,8 @@ export async function* serveRegistry(
       await writeFrame(stdin, { type: 'end', id });
     } catch (e) {
       if (!signal.aborted && !stdin.destroyed) {
-        await writeFrame(stdin, { ...describeFailure(e), id });
+        // Classify here, since the bundler sees only the reply's error name
+        await writeFrame(stdin, { ...describeFailure(classifyInstallFailure(e)), id });
       }
     }
   }

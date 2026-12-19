@@ -2,8 +2,18 @@ import { expect, it } from 'bun:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import {
+  InvalidPackageNameError,
+  PackageNotFoundError,
+  RegistryError,
+  TarLimitError,
+  UnsafeTarEntryError,
+  VersionNotFoundError,
+  type Registry,
+} from 'smolpm';
 
 import { mockRegistry } from './helpers/mockRegistry';
+import { UnbundleablePackageError } from '../../errors';
 import installDependencies from '../installDependencies';
 import installPackage from '../installPackage';
 
@@ -45,3 +55,62 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     await fs.promises.rm(storeDir, { recursive: true, force: true });
   }
 });
+
+it.each([
+  {
+    failure: 'an unsafe tar entry',
+    registry: () => mockRegistry({ fixture: { files: { '../escape.js': '' } } }),
+    cause: UnsafeTarEntryError,
+  },
+  {
+    failure: 'a tarball over a limit',
+    registry: () => failingRegistry(new TarLimitError('Tar entry count exceeds limit of 100000')),
+    cause: TarLimitError,
+  },
+  {
+    failure: 'an invalid package name',
+    registry: () => failingRegistry(new InvalidPackageNameError('Fixture')),
+    cause: InvalidPackageNameError,
+  },
+])('fails the build for a day on $failure', async ({ registry, cause }) => {
+  const failure = await install(registry()).catch((e: unknown) => e);
+  expect(failure).toBeInstanceOf(UnbundleablePackageError);
+  expect((failure as UnbundleablePackageError).retryable).toBe(false);
+  expect((failure as Error).cause).toBeInstanceOf(cause);
+  expect((failure as Error).message).toBe(((failure as Error).cause as Error).message);
+});
+
+it.each([
+  new PackageNotFoundError('worker_threads'),
+  new VersionNotFoundError('fixture', '^2.0.0'),
+  new RegistryError('HTTP 503 fetching https://registry.example/fixture', 503),
+  new Error('Unexpected tar root in entry: node v24.19/'),
+])('leaves %p to be retried', async (error) => {
+  await expect(install(failingRegistry(error))).rejects.toBe(error);
+});
+
+function failingRegistry(error: Error): Registry {
+  const registry = mockRegistry({ fixture: {} });
+  return {
+    ...registry,
+    async pkg(name, spec) {
+      if (name === 'fixture') {
+        throw error;
+      }
+      return registry.pkg(name, spec);
+    },
+  };
+}
+
+async function install(registry: Registry): Promise<void> {
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
+  try {
+    const installed = await installPackage(
+      { name: 'fixture', version: '1.0.0' },
+      { registry, storeDir },
+    );
+    await installed.view.release();
+  } finally {
+    await fs.promises.rm(storeDir, { recursive: true, force: true });
+  }
+}

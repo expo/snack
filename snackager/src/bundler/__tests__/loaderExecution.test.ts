@@ -8,6 +8,7 @@ import { UnsupportedSpecifierError } from 'smolpm';
 import { pathToFileURL } from 'url';
 import webpack from 'webpack';
 
+import { UnbundleablePackageError } from '../../errors';
 import RestrictLoadersPlugin from '../RestrictLoadersPlugin';
 import makeConfig from '../makeConfig';
 
@@ -145,11 +146,19 @@ it('keeps a failed SDK lookup retryable when resolving a missing dependency', as
   });
 });
 
-it('preserves an unsupported specifier from a dependency discovered by webpack', async () => {
+it.each([
+  {
+    failure: 'an unsupported specifier',
+    error: new UnsupportedSpecifierError('missing-dependency', 'child', 'file:./child'),
+  },
+  {
+    failure: 'a package error that is not retryable',
+    error: new UnbundleablePackageError('Unsafe tar entry path: package/../escape.js'),
+  },
+])('preserves $failure from a dependency discovered by webpack', async ({ error }) => {
   writeFixtureFile('index.js', 'module.exports = require("missing-dependency");');
-  const failure = new UnsupportedSpecifierError('missing-dependency', 'child', 'file:./child');
-  installDependencies.mockRejectedValueOnce(failure);
-  await expect(bundleFixturePackage()).rejects.toBe(failure);
+  installDependencies.mockRejectedValueOnce(error);
+  await expect(bundleFixturePackage()).rejects.toBe(error);
 });
 
 it('bundles TypeScript and assets with the configured loaders on all platforms', async () => {
