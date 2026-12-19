@@ -132,18 +132,27 @@ describeWithRedis('build status in Redis', () => {
   });
 
   it.each([
-    { error: new UnbundleablePackageError('Cannot resolve entry'), seconds: 86400 },
-    { error: new UnsupportedVersionPackageError('Unsupported specifier'), seconds: 86400 },
+    {
+      error: new UnbundleablePackageError('Cannot resolve entry'),
+      outcome: 'package-error',
+      seconds: 86400,
+    },
+    {
+      error: new UnsupportedVersionPackageError('Unsupported specifier'),
+      outcome: 'package-error',
+      seconds: 86400,
+    },
     {
       error: new UnbundleablePackageError('Registry unavailable', { retryable: true }),
+      outcome: 'retryable-error',
       seconds: 300,
     },
-    { error: new Error('Upload failed'), seconds: 300 },
+    { error: new Error('Upload failed'), outcome: 'other-error', seconds: 300 },
   ])(
-    'replays "$error.message" without extending its $seconds second expiry',
-    async ({ error, seconds }) => {
+    'reports "$error.message" as $outcome and replays it without extending its $seconds second expiry',
+    async ({ error, outcome, seconds }) => {
       const build = await startBuild(client, request);
-      await finishBuild(client, build!, error);
+      expect(await finishBuild(client, build!, error)).toBe(outcome);
       const ttl = promisify(client.ttl).bind(client);
       const initialTtl = await ttl(build!.failureKey);
       expect(initialTtl).toBeGreaterThan(seconds - 5);
@@ -166,7 +175,9 @@ describeWithRedis('build status in Redis', () => {
   it('limits failures to five minutes when the image has no revision', async () => {
     delete process.env.APP_VERSION;
     const build = await startBuild(client, request);
-    await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'));
+    expect(await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'))).toBe(
+      'retryable-error',
+    );
     const remaining = await promisify(client.ttl).call(client, build!.failureKey);
     expect(remaining).toBeGreaterThan(295);
     expect(remaining).toBeLessThanOrEqual(300);
@@ -203,10 +214,12 @@ describeWithRedis('build status in Redis', () => {
     expect(competing).toBeNull();
     await promisify(client.expire).call(client, request.statusKey, 0);
     const replacement = await startBuild(client, request);
-    await finishBuild(client, build!, new Error('Late error'));
+    expect(await finishBuild(client, build!, new Error('Late error'))).toBe('other-error');
     expect(await isBuildPending(client, request.statusKey)).toBe(true);
-    await finishBuild(client, replacement!, new UnbundleablePackageError('New error'));
-    await finishBuild(client, build!);
+    expect(await finishBuild(client, replacement!, new UnbundleablePackageError('New error'))).toBe(
+      'package-error',
+    );
+    expect(await finishBuild(client, build!)).toBe('other-error');
     await expect(startBuild(client, request)).rejects.toThrow('New error');
   });
 });
