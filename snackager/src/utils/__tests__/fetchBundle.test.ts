@@ -2,13 +2,12 @@ import { beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import process from 'node:process';
 import { UnsupportedSpecifierError } from 'smolpm';
 
+import { spyOnFetch } from './helpers/spyOnFetch';
 import { UnbundleablePackageError } from '../../errors';
 import logger from '../../logger';
 
-const fetch = mock();
 const buildPackage = mock();
 const publishBundle = mock();
-mock.module('node-fetch', () => ({ default: fetch }));
 mock.module('../buildClient', () => ({ buildPackage }));
 mock.module('../publishBundle', () => ({ publishBundle }));
 
@@ -74,7 +73,7 @@ describe('the log line that ends a build', () => {
     recorded = 1;
     process.env = { ...process.env, APP_VERSION: 'revision-1' };
     delete process.env.DEBUG_LOCAL_FILES;
-    fetch.mockResolvedValue(new Response(undefined, { status: 404 }));
+    spyOnFetch().mockImplementation(async () => new Response(null, { status: 403 }));
     spyOn(performance, 'now').mockImplementation(() => clock);
   });
 
@@ -178,56 +177,89 @@ function completions(info: ReturnType<typeof spyOn>): unknown[] {
 }
 
 describe('the S3 check for a built package', () => {
+  let fetch: ReturnType<typeof spyOnFetch>;
+
   beforeEach(() => {
     claimed = false;
-    fetch.mockReset();
+    recordFailure = null;
+    recorded = 1;
+    fetch = spyOnFetch();
     buildPackage.mockReset();
     process.env = { ...process.env, APP_VERSION: 'revision-1' };
     delete process.env.DEBUG_LOCAL_FILES;
   });
 
-  // node-fetch's FetchError for a request that does not answer in time and for a refused connection
-  const timeout = Object.assign(new Error('network timeout at: https://s3.example/.done'), {
-    name: 'FetchError',
-    type: 'request-timeout',
+  // What Node's fetch rejects with for a request that does not answer in time and for a refused
+  // connection
+  const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const refused = new TypeError('fetch failed', {
+    cause: Object.assign(new Error('connect ECONNREFUSED 52.219.0.1:443'), {
+      code: 'ECONNREFUSED',
+    }),
   });
-  const refused = Object.assign(new Error('connect ECONNREFUSED'), {
-    name: 'FetchError',
-    type: 'system',
-    code: 'ECONNREFUSED',
-  });
+  const answer = (status: number) => async () => new Response(null, { status });
+  const reject = (failure: unknown) => () => Promise.reject(failure);
 
   it.each([
-    { failure: timeout, description: 'does not answer in time' },
-    { failure: refused, description: 'refuses the connection' },
-  ])('asks again when S3 $description, and serves the built files', async ({ failure }) => {
-    fetch
-      .mockRejectedValueOnce(failure)
-      .mockResolvedValueOnce(new Response(undefined, { status: 200 }));
+    { description: 'does not answer in time', first: reject(timeout) },
+    { description: 'refuses the connection', first: reject(refused) },
+    { description: 'answers with a 5xx', first: answer(503) },
+  ])('asks again when S3 $description, and serves the built files', async ({ first }) => {
+    const timeoutSignal = spyOn(AbortSignal, 'timeout');
+    fetch.mockImplementationOnce(first).mockImplementationOnce(answer(200));
 
     expect(await fetchBundle(options())).toMatchObject({
       name,
       version,
       handle: `${name}@${version}`,
     });
+    // A GET, which leaves the connection open, with a 3-second limit on each attempt
     expect(fetch.mock.calls.map(([, init]) => init)).toEqual([
-      { method: 'HEAD', timeout: 3000 },
-      { method: 'HEAD', timeout: 3000 },
+      { signal: expect.any(AbortSignal) },
+      { signal: expect.any(AbortSignal) },
     ]);
+    expect(timeoutSignal.mock.calls).toEqual([[3000], [3000]]);
     expect(buildPackage).not.toHaveBeenCalled();
   });
 
-  it('fails the request after three attempts', async () => {
-    fetch.mockRejectedValue(timeout);
+  it.each([
+    {
+      description: 'stalls',
+      failure: reject(timeout),
+      reason: 'aborted due to timeout',
+    },
+    {
+      description: 'refuses the connection',
+      failure: reject(refused),
+      reason: 'last: fetch failed: ECONNREFUSED',
+    },
+    { description: 'answers with a 5xx', failure: answer(500), reason: 'last: HTTP 500' },
+  ])(
+    'fails the request without building after S3 $description three times',
+    async ({ failure, reason }) => {
+      fetch.mockImplementation(failure);
 
-    await expect(fetchBundle(options())).rejects.toBe(timeout);
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(buildPackage).not.toHaveBeenCalled();
+      await expect(fetchBundle(options())).rejects.toThrow(reason);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(buildPackage).not.toHaveBeenCalled();
+    },
+  );
+
+  it('treats a 403 as a platform that is not built yet, reading the body to free the connection', async () => {
+    const missing = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
+    fetch.mockImplementation(async () => missing);
+    buildPackage.mockImplementation(async () => []);
+    publishBundle.mockImplementation(async () => {});
+
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(missing.bodyUsed).toBe(true);
+    expect(buildPackage).toHaveBeenCalledTimes(1);
   });
 
   it('does not ask again after an error other than a timeout or a failed connection', async () => {
     const failure = new Error('Unexpected failure');
-    fetch.mockRejectedValue(failure);
+    fetch.mockImplementation(reject(failure));
 
     await expect(fetchBundle(options())).rejects.toBe(failure);
     expect(fetch).toHaveBeenCalledTimes(1);
