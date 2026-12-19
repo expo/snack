@@ -1,5 +1,10 @@
 import process from 'node:process';
-import { UnsupportedSpecifierError, type Pkg, type Registry } from 'smolpm';
+import {
+  InvalidPackageNameError,
+  UnsupportedSpecifierError,
+  type Pkg,
+  type Registry,
+} from 'smolpm';
 
 import { buildError, describeFailure, maxJobBytes, readFrames, writeFrame } from './protocol';
 import { runBuild, type BuildJob } from './runBuild';
@@ -40,6 +45,11 @@ async function main(): Promise<void> {
   const packages = new Map<string, Pkg>();
   const registry: Registry = {
     async pkg(name, spec) {
+      // Reject the names that smolpm's registry rejects but the supervisor's check of the request
+      // would turn into a failed job
+      if (!name || name.length > 214) {
+        throw new InvalidPackageNameError(name);
+      }
       const pkg = (await new Response(request('pkg', name, spec)).json()) as SerializedPackage;
       const key = pkg.name + '@' + pkg.version;
       if (!packages.has(key)) {
