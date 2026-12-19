@@ -176,3 +176,60 @@ function completions(info: ReturnType<typeof spyOn>): unknown[] {
       return { outcome, durationMs };
     });
 }
+
+describe('the S3 check for a built package', () => {
+  beforeEach(() => {
+    claimed = false;
+    fetch.mockReset();
+    buildPackage.mockReset();
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
+  });
+
+  // node-fetch's FetchError for a request that does not answer in time and for a refused connection
+  const timeout = Object.assign(new Error('network timeout at: https://s3.example/.done'), {
+    name: 'FetchError',
+    type: 'request-timeout',
+  });
+  const refused = Object.assign(new Error('connect ECONNREFUSED'), {
+    name: 'FetchError',
+    type: 'system',
+    code: 'ECONNREFUSED',
+  });
+
+  it.each([
+    { failure: timeout, description: 'does not answer in time' },
+    { failure: refused, description: 'refuses the connection' },
+  ])('asks again when S3 $description, and serves the built files', async ({ failure }) => {
+    fetch
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(new Response(undefined, { status: 200 }));
+
+    expect(await fetchBundle(options())).toMatchObject({
+      name,
+      version,
+      handle: `${name}@${version}`,
+    });
+    expect(fetch.mock.calls.map(([, init]) => init)).toEqual([
+      { method: 'HEAD', timeout: 3000 },
+      { method: 'HEAD', timeout: 3000 },
+    ]);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('fails the request after three attempts', async () => {
+    fetch.mockRejectedValue(timeout);
+
+    await expect(fetchBundle(options())).rejects.toBe(timeout);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again after an error other than a timeout or a failed connection', async () => {
+    const failure = new Error('Unexpected failure');
+    fetch.mockRejectedValue(failure);
+
+    await expect(fetchBundle(options())).rejects.toBe(failure);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

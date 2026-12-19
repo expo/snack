@@ -146,13 +146,10 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
           config.s3.bucket
         }/${encodeURIComponent(handle)}-${platform}/.done`;
 
-        const response = await fetch(url, {
-          method: 'HEAD',
-          timeout: 10000,
-        });
-        if (response.status !== 200) {
+        const status = await checkMarker(url, { ...logMetadata, platform });
+        if (status !== 200) {
           logger.info(
-            { ...logMetadata, platform, status: response.status },
+            { ...logMetadata, platform, status },
             `is not cached for platform: ${platform}`,
           );
           unavailable.push(platform);
@@ -234,4 +231,27 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
     logger.error({ ...logMetadata, error: e }, 'could not record the build result'),
   );
   return { name: fullName, version: pkg.version, pending: true };
+}
+
+// Ask S3 for a platform's `.done` marker and answer its HTTP status. From the cluster, S3 answers in
+// about 140 ms and rarely past 250 ms, but a request occasionally stalls without an answer, so give
+// each attempt 3 seconds and try again after a timeout or a failed connection.
+const markerTimeoutMs = 3000;
+const markerAttempts = 3;
+
+async function checkMarker(url: string, logMetadata: object): Promise<number> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, { method: 'HEAD', timeout: markerTimeoutMs });
+      return response.status;
+    } catch (e) {
+      // node-fetch's FetchError names a timeout `request-timeout`, and a connection, DNS or TLS error
+      // `system`
+      const type = (e as { type?: unknown }).type;
+      if (attempt === markerAttempts || (type !== 'request-timeout' && type !== 'system')) {
+        throw e;
+      }
+      logger.warn({ ...logMetadata, attempt, error: e }, 'S3 marker check failed; trying again');
+    }
+  }
 }
