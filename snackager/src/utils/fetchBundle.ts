@@ -77,8 +77,6 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   const buildStatusRedisId =
     `snackager/buildStatus/${cachePrefix}/` +
     `${fullName}@${version}-${platforms.join(',')}`.replace(/\//g, '~');
-  const latestCompletedVersionRedisId =
-    `snackager/latestVersion/${cachePrefix}/` + fullName.replace(/\//g, '~');
 
   const handle = versionSnackager ? `snackager-${cachePrefix}/${hash}` : hash;
   const latestHandle =
@@ -196,9 +194,6 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
         versioned: versionSnackager,
       });
       await publishBundle(files, handle, latestHandle);
-      if (latestHandle && !process.env.DEBUG_LOCAL_FILES) {
-        client.set(latestCompletedVersionRedisId, version);
-      }
     } catch (e) {
       failure =
         e instanceof UnsupportedSpecifierError
