@@ -1,6 +1,69 @@
 import bunyan from 'bunyan';
 
-const safeStringify = (o: any): string => JSON.stringify(o, bunyan.safeCycles());
+// Write a record as JSON with each error, under any field and at any depth, as its name, message,
+// stack, cause and own fields: JSON.stringify writes an error's name, message and stack as `{}`,
+// because they are not enumerable. Logging never throws: a BigInt is written as a string, and a
+// record that still cannot be written is written as its level, time and message with the reason.
+function safeStringify(record: Record<string, unknown>): string {
+  const cycles = bunyan.safeCycles();
+  try {
+    return JSON.stringify(record, function (this: unknown, key: string, value: unknown) {
+      const written: unknown = cycles.call(this, key, value);
+      if (written instanceof Error) {
+        return describeError(written);
+      }
+      return typeof written === 'bigint' ? written.toString() : written;
+    });
+  } catch (e) {
+    const fields = ['name', 'hostname', 'pid', 'level', 'time', 'v', 'message', 'msg'];
+    return JSON.stringify({
+      ...Object.fromEntries(
+        fields
+          .map((field) => [field, record[field]])
+          .filter(
+            ([, value]) => ['string', 'number'].includes(typeof value) || value instanceof Date,
+          ),
+      ),
+      logError: `The record's other fields could not be written as JSON: ${String(e)}`,
+    });
+  }
+}
+
+// Write at most this many characters of an error's message and of its stack, as the builder does for
+// error messages: a failed in-pod build's message, already in the record's text, can pass 170 KB, and
+// Cloud Logging rejects entries over 256 KB
+const maxErrorText = 8192;
+
+// Describe an error by its own fields, such as a system error's `code` or a package error's
+// `retryable`, its name and message, its stack, and the cause or errors it wraps. The stack leaves
+// out its opening lines when they repeat the name and message, which a failed build makes long.
+function describeError(e: Error): unknown {
+  try {
+    const name = String(e.name);
+    const message = String(e.message);
+    const header = message ? `${name}: ${message}` : name;
+    const stack =
+      typeof e.stack === 'string' && e.stack.startsWith(header + '\n')
+        ? e.stack.slice(header.length + 1)
+        : e.stack;
+    return {
+      ...e,
+      name,
+      message: truncate(message),
+      ...(typeof stack === 'string' ? { stack: truncate(stack) } : {}),
+      ...(e.cause === undefined ? {} : { cause: e.cause }),
+      ...(e instanceof AggregateError ? { errors: e.errors } : {}),
+    };
+  } catch {
+    return '[An error that could not be described]';
+  }
+}
+
+function truncate(text: string): string {
+  return text.length <= maxErrorText
+    ? text
+    : `${text.slice(0, maxErrorText)}… (${text.length - maxErrorText} more characters)`;
+}
 
 type LogFormat = 'text' | 'bunyan' | 'google';
 
