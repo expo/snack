@@ -4827,10 +4827,10 @@ builtins@^1.0.3:
   resolved "https://registry.yarnpkg.com/builtins/-/builtins-1.0.3.tgz#cb94faeb61c8696451db36534e1422f94f0aee88"
   integrity sha1-y5T662HIaWRR2zZTThQi+U8K7og=
 
-bun-types@1.4.5:
-  version "1.4.5"
-  resolved "https://registry.yarnpkg.com/bun-types/-/bun-types-1.4.5.tgz#61ea56d313ebfa4a399334c6ddc34cd79dc54488"
-  integrity sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg==
+bun-types@1.5.0:
+  version "1.5.0"
+  resolved "https://registry.yarnpkg.com/bun-types/-/bun-types-1.5.0.tgz#a2fcfa4552fd732423a4503c519d3735249e877e"
+  integrity sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==
   dependencies:
     "@types/node" "*"
     undici-types "*"

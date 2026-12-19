@@ -1,5 +1,5 @@
 ARG node_version
-ARG bun_image=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+ARG bun_image=oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 FROM ${bun_image} AS bun
 
 # --- Scoper - Remove unused workspaces for Snackager
@@ -56,25 +56,6 @@ RUN yarn turbo build --filter "{./snackager}..." && \
   yarn install --frozen-lockfile --production --ignore-scripts
 
 
-# --- Compile - Build the Snackager builder's supervisor and sandboxed bundler ahead of time
-FROM base AS compile
-# Compile where the runtime image runs, because a compiled program keeps `__dirname` from compile
-# time and the supervisor finds the bundler through it
-WORKDIR /app
-COPY --from=deploy /app .
-WORKDIR /app/snackager
-# Pin a canary, because no Bun release has `bun compile` yet
-ARG bun_compiler_version=1.4.5-canary.20261216.1
-ARG bun_compiler_sha512=4b724b6cfc0d4177646d8ee1a168952fcaf929536ce9ce7dfd9ea1c56dabf9c90b45d55937ba6fe50d4e91d802c53da766fce28b0a2f49ff978ed1b0822cd47d
-RUN cd /tmp && \
-  npm pack "@oven/bun-linux-x64-musl@$bun_compiler_version" && \
-  echo "$bun_compiler_sha512  oven-bun-linux-x64-musl-$bun_compiler_version.tgz" | sha512sum -c - && \
-  tar -xzf "oven-bun-linux-x64-musl-$bun_compiler_version.tgz" && \
-  install -m 755 package/bin/bun /usr/local/bin/bun-compiler && \
-  rm -rf package "oven-bun-linux-x64-musl-$bun_compiler_version.tgz"
-RUN BUN_COMPILER=/usr/local/bin/bun-compiler scripts/compile-builder.sh
-
-
 # --- Runtime - Use the same built files for both API runtimes
 FROM base AS runtime
 WORKDIR /app
@@ -88,7 +69,9 @@ COPY --from=deploy /app .
 WORKDIR /app/snackager
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=compile /app/snackager/build/builder/snackager-supervisor /app/snackager/build/builder/snackager-bundler build/builder/
+# Compile the supervisor and sandboxed bundler at the path they run from, because a compiled
+# program keeps `__dirname` from compile time and the supervisor finds the bundler through it
+RUN scripts/compile-builder.sh
 
 FROM runtime AS bun-api
 ENV NODE_OPTIONS=""

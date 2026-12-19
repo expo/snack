@@ -78,7 +78,7 @@
     "@types/supertest": "^2.0.10",
     "@types/validate-npm-package-name": "^3.0.0",
     "@types/webpack": "^5.28.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "eslint": "^8.49.0",
     "eslint-config-universe": "^12.0.0",
     "js-yaml": "^4.1.0",
