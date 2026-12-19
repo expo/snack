@@ -5,7 +5,13 @@ import raven from 'raven';
 import { UnsupportedSpecifierError } from 'smolpm';
 
 import { buildPackage } from './buildClient';
-import { finishBuild, isBuildPending, startBuild, waitForBuild } from './buildStatus';
+import {
+  finishBuild,
+  isBuildPending,
+  startBuild,
+  waitForBuild,
+  type BuildOutcome,
+} from './buildStatus';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
 import { waitAtMost } from './waitAtMost';
@@ -182,6 +188,7 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   }
 
   const building = (async () => {
+    const started = performance.now();
     let failure: Error | undefined;
     try {
       const files = await buildPackage({
@@ -210,9 +217,18 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
         raven.captureException(e);
       }
     } finally {
-      await finishBuild(client, build, failure);
+      // Report a build as "other-error" when Redis fails, since requests for the package can then
+      // wait until the build's claim expires
+      let outcome: BuildOutcome = 'other-error';
+      try {
+        outcome = await finishBuild(client, build, failure);
+      } finally {
+        logger.info(
+          { ...logMetadata, outcome, durationMs: Math.round(performance.now() - started) },
+          `done! cleaning up`,
+        );
+      }
     }
-    logger.info(logMetadata, `done! cleaning up`);
   })();
   await waitAtMost(building, Math.max(0, answerBy - performance.now()), (e) =>
     logger.error({ ...logMetadata, error: e }, 'could not record the build result'),

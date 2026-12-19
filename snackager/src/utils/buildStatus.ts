@@ -90,7 +90,21 @@ export async function startBuild(
   return { statusKey, failureKey, owner, appVersion };
 }
 
-export async function finishBuild(client: RedisClient, build: Build, error?: Error): Promise<void> {
+// How a build ended, as its completion log line reports it:
+// - built: its files were uploaded and its result recorded
+// - package-error: a failure that Snackager caches for a day, such as an unsupported dependency
+//   version or a package it cannot bundle
+// - retryable-error: a package error that Snackager retries after five minutes, which includes
+//   failed dependency installs and SDK lookups
+// - other-error: any other failure, or a result Redis did not record
+export type BuildOutcome = 'built' | 'package-error' | 'retryable-error' | 'other-error';
+
+// Record a build's result if the build still owns its claim, and report how it ended
+export async function finishBuild(
+  client: RedisClient,
+  build: Build,
+  error?: Error,
+): Promise<BuildOutcome> {
   const { statusKey, failureKey, owner } = build;
   const packageError =
     error instanceof UnbundleablePackageError || error instanceof UnsupportedVersionPackageError;
@@ -98,6 +112,13 @@ export async function finishBuild(client: RedisClient, build: Build, error?: Err
     build.appVersion &&
     packageError &&
     !(error instanceof UnbundleablePackageError && error.retryable);
+  const outcome: BuildOutcome = !error
+    ? 'built'
+    : cacheForDay
+    ? 'package-error'
+    : packageError
+    ? 'retryable-error'
+    : 'other-error';
   return new Promise((resolve, reject) => {
     client.eval(
       FINISH_BUILD,
@@ -108,7 +129,8 @@ export async function finishBuild(client: RedisClient, build: Build, error?: Err
       error ? (cacheForDay ? packageFailureSeconds : retrySeconds) : 0,
       packageError ? error.name : '',
       error?.message ?? '',
-      (e) => (e ? reject(e) : resolve()),
+      // The script answers 0 when the build's claim expired or another build replaced it
+      (e, recorded) => (e ? reject(e) : resolve(recorded === 1 ? outcome : 'other-error')),
     );
   });
 }
