@@ -1,5 +1,6 @@
 import semver from 'semver';
 
+import { PackageNotFoundError } from '../errors';
 import { Metadata } from '../types';
 
 type Version = {
@@ -31,7 +32,7 @@ export default function findVersion(qualified: string, meta: Metadata, tag: stri
   }
 
   if (!version) {
-    throw new Error(`Version '${tag}' for package '${qualified}' not found`);
+    throw new PackageNotFoundError(`Version '${tag}' for package '${qualified}' not found`);
   }
   if (!semver.valid(version)) {
     throw new Error(

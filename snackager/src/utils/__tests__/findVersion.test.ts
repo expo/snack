@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 
+import { PackageNotFoundError } from '../../errors';
 import { Metadata } from '../../types';
 import findVersion from '../findVersion';
 
@@ -67,8 +68,10 @@ it('throws when dist-tag version is invalid', () => {
   expect(() => findVersion(metaFixture.name, metaFixture, 'invalid')).toThrow('Invalid version');
 });
 
-it('throws when dist-tag or version is not found', () => {
-  expect(() => findVersion(metaFixture.name, metaFixture, 'flutter')).toThrow('not found');
+it.each(['flutter', '~3', '9.9.9'])('reports that %s is not found as a missing package', (tag) => {
+  const find = () => findVersion(metaFixture.name, metaFixture, tag);
+  expect(find).toThrow(PackageNotFoundError);
+  expect(find).toThrow(`Version '${tag}' for package '<package>' not found`);
 });
 
 it('resolves "constructor" only when the registry defines it as a tag', () => {
