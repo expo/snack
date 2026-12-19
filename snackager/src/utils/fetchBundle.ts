@@ -1,4 +1,3 @@
-import fetch from 'node-fetch';
 import fs from 'node:fs';
 import path from 'node:path';
 import raven from 'raven';
@@ -233,25 +232,43 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   return { name: fullName, version: pkg.version, pending: true };
 }
 
-// Ask S3 for a platform's `.done` marker and answer its HTTP status. From the cluster, S3 answers in
-// about 140 ms and rarely past 250 ms, but a request occasionally stalls without an answer, so give
-// each attempt 3 seconds and try again after a timeout or a failed connection.
+// Ask S3 for a platform's empty `.done` marker and answer its HTTP status: 200 when the platform's
+// files are complete, 403 when they are not. Ask with GET rather than HEAD, because Node's fetch closes
+// the connection after a HEAD request and keeps it open after a GET, so later checks skip the TCP and
+// TLS setup: from the cluster, a check takes about 60 ms on an open connection and 140 ms on a new one.
+// A check occasionally stalls, fails to connect, or gets a 5xx from S3, which says nothing about the
+// files, so give each attempt 3 seconds and ask again rather than fail the request or rebuild.
 const markerTimeoutMs = 3000;
 const markerAttempts = 3;
 
 async function checkMarker(url: string, logMetadata: object): Promise<number> {
   for (let attempt = 1; ; attempt++) {
+    let reason: string;
     try {
-      const response = await fetch(url, { method: 'HEAD', timeout: markerTimeoutMs });
-      return response.status;
+      const response = await fetch(url, { signal: AbortSignal.timeout(markerTimeoutMs) });
+      // Read the body, empty or a short error document, so the connection can take the next check
+      await response.arrayBuffer();
+      if (response.status < 500) {
+        return response.status;
+      }
+      reason = `HTTP ${response.status}`;
     } catch (e) {
-      // node-fetch's FetchError names a timeout `request-timeout`, and a connection, DNS or TLS error
-      // `system`
-      const type = (e as { type?: unknown }).type;
-      if (attempt === markerAttempts || (type !== 'request-timeout' && type !== 'system')) {
+      // Node's fetch rejects with a TimeoutError when the signal fires, and with a TypeError whose
+      // cause names the failure when the connection, DNS lookup or TLS handshake fails
+      if ((e as { name?: unknown }).name !== 'TimeoutError' && !(e instanceof TypeError)) {
         throw e;
       }
-      logger.warn({ ...logMetadata, attempt, error: e }, 'S3 marker check failed; trying again');
+      const cause = e.cause as { code?: unknown; message?: unknown } | undefined;
+      reason = [e.message, cause?.code ?? cause?.message].filter(Boolean).join(': ');
     }
+    if (attempt === markerAttempts) {
+      throw new Error(
+        `S3 did not say whether ${url} exists after ${markerAttempts} attempts (last: ${reason}). S3 may be failing; the next request for the package asks again.`,
+      );
+    }
+    logger.warn(
+      { ...logMetadata, attempt, reason },
+      `S3 marker check failed (${reason}); trying again`,
+    );
   }
 }

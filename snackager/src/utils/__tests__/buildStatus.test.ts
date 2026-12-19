@@ -6,14 +6,13 @@ import redis from 'redis';
 import { UnsupportedSpecifierError } from 'smolpm';
 import supertest from 'supertest';
 
+import { spyOnFetch } from './helpers/spyOnFetch';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
 import { finishBuild, isBuildPending, startBuild, waitForBuild } from '../buildStatus';
 
-const fetch = mock();
 const fetchMetadata = mock();
 const buildPackage = mock();
 const publishBundle = mock();
-mock.module('node-fetch', () => ({ default: fetch }));
 mock.module('../publishBundle', () => ({ publishBundle }));
 mock.module('../fetchMetadata', () => ({ default: fetchMetadata }));
 mock.module('../buildClient', () => ({ buildPackage }));
@@ -75,13 +74,14 @@ describeWithRedis('build status in Redis', () => {
 
   it('replays the 422 until a completed bundle is available without building again', async () => {
     const { app, name, version, url } = fixtureApp();
-    fetch.mockResolvedValue(new Response(undefined, { status: 404 }));
+    const fetch = spyOnFetch();
+    fetch.mockImplementation(async () => new Response(null, { status: 403 }));
     const failure = new UnsupportedSpecifierError(name, 'fixture-dependency', 'file:./local');
     buildPackage.mockRejectedValue(failure);
 
     await app.get(url).expect(200, JSON.stringify({ name, version, pending: true }));
     await app.get(url).expect(422, failure.message);
-    fetch.mockResolvedValue(new Response(undefined, { status: 200 }));
+    fetch.mockImplementation(async () => new Response(null, { status: 200 }));
     const result = await app.get(url).expect(200);
     expect(JSON.parse(result.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
     expect(buildPackage).toHaveBeenCalledTimes(1);
@@ -90,8 +90,8 @@ describeWithRedis('build status in Redis', () => {
   it('holds a request for a package another request is building and answers with its files', async () => {
     const { app, name, version, url } = fixtureApp();
     let published = false;
-    fetch.mockImplementation(
-      async () => new Response(undefined, { status: published ? 200 : 404 }),
+    spyOnFetch().mockImplementation(
+      async () => new Response(null, { status: published ? 200 : 403 }),
     );
     publishBundle.mockImplementation(async () => {
       published = true;

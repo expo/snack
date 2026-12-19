@@ -65,7 +65,10 @@ export default async function servePackage({
     } else if (e instanceof UnsupportedVersionPackageError) {
       logger.warn({ pkg, error: e }, `package has unsupported dependency version`);
     } else {
-      logger.error({ pkg, error: e }, `unexpected error while serving package`);
+      logger.error(
+        { pkg, error: e },
+        `unexpected error while serving package: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
     throw e;
   }
