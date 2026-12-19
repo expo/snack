@@ -1,26 +1,21 @@
 import process from 'node:process';
 
-import { encodeArtifact, receiveArtifacts, type Artifact } from '../builder/artifacts';
+import { receiveArtifacts, type Artifact } from '../builder/artifacts';
 import { maxOutputBytes, readFrames } from '../builder/protocol';
 import { runBuild, type BuildJob } from '../builder/runBuild';
-import { runBundler } from '../builder/runBundler';
 
 export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   const url = process.env.BUILDER_URL;
-  const packages = process.env.BUILDER_PACKAGES?.split(',');
-  if (packages?.includes('*') || packages?.includes(job.pkg.name)) {
-    if (!url) {
-      throw new Error('Set BUILDER_URL before routing packages to Cloud Run.');
-    }
+  if (url) {
     return remoteBuild(url, job);
   }
-  if (process.env.SNACKAGER_BUILD_RUNTIME) {
-    return runBundler(job, 'local');
+  // Build in this process only in local development and tests, never in a deployed Snackager API
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'BUILDER_URL is not set, so this Snackager API has no Snackager builder, and a deployed Snackager API never builds packages itself. Deploy with .github/workflows/snackager.yml, which sets BUILDER_URL from the Snackager builder service.',
+    );
   }
-
-  const files = await runBuild(job);
-  const gzip = process.env.SNACKAGER_GZIP === '1' && !process.env.DEBUG_LOCAL_FILES;
-  return Promise.all(files.map((file) => encodeArtifact(file, gzip)));
+  return runBuild(job);
 }
 
 async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
