@@ -30,6 +30,7 @@ it.each([
     expect(response.end).toHaveBeenCalledWith(expect.stringContaining(error.message));
     expect(response.end).toHaveBeenCalledWith(expect.stringContaining(hint));
     expect(captureException).not.toHaveBeenCalled();
+    expect(response.setHeader).not.toHaveBeenCalled();
   },
 );
 
@@ -39,16 +40,63 @@ it('reports unexpected errors to Sentry and returns 500', async () => {
   expect(response.status).toHaveBeenCalledWith(500);
   expect(response.end).toHaveBeenCalledWith(failure.message);
   expect(captureException).toHaveBeenCalledWith(failure);
+  expect(response.setHeader).not.toHaveBeenCalled();
 });
 
-async function requestWithFailure(
-  error: Error,
-): Promise<{ status: ReturnType<typeof mock>; end: ReturnType<typeof mock> }> {
-  servePackage.mockRejectedValueOnce(error);
-  const response = { status: mock(), end: mock() };
-  await bundle(
-    { url: '/bundle/fixture@1.0.0?platforms=ios' } as Request,
-    response as unknown as Response,
+it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds', async () => {
+  const response = await request('/bundle/fixture@1.0.0?platforms=ios', {
+    name: 'fixture',
+    version: '1.0.0',
+    handle: 'fixture@1.0.0',
+  });
+  expect(response.status).toHaveBeenCalledWith(200);
+  expect(response.setHeader).toHaveBeenCalledWith(
+    'Cache-Control',
+    'public, max-age=10, must-revalidate',
   );
+});
+
+it.each([
+  {
+    answer: 'a pending build',
+    url: '/bundle/fixture@1.0.0?platforms=ios',
+    result: { name: 'fixture', version: '1.0.0', pending: true },
+    status: 200,
+  },
+  {
+    answer: 'a request that bypasses the metadata cache',
+    url: '/bundle/fixture@1.0.0?platforms=ios&bypassCache=true',
+    result: { name: 'fixture', version: '1.0.0', handle: 'fixture@1.0.0' },
+    status: 200,
+  },
+  {
+    answer: 'an invalid request',
+    url: '/bundle/fixture?platforms=ios,invalid',
+    result: undefined,
+    status: 400,
+  },
+])('leaves the answer to $answer uncacheable', async ({ url, result, status }) => {
+  const response = await request(url, result);
+  expect(response.status).toHaveBeenCalledWith(status);
+  expect(response.setHeader).not.toHaveBeenCalled();
+});
+
+type MockResponse = {
+  setHeader: ReturnType<typeof mock>;
+  status: ReturnType<typeof mock>;
+  end: ReturnType<typeof mock>;
+};
+
+function requestWithFailure(error: Error): Promise<MockResponse> {
+  servePackage.mockRejectedValueOnce(error);
+  return request('/bundle/fixture@1.0.0?platforms=ios');
+}
+
+async function request(url: string, result?: object): Promise<MockResponse> {
+  if (result) {
+    servePackage.mockResolvedValueOnce(result);
+  }
+  const response = { setHeader: mock(), status: mock(), end: mock() };
+  await bundle({ url } as Request, response as unknown as Response);
   return response;
 }
