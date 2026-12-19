@@ -24,6 +24,12 @@ export default function createApp(): SnackagerExpressApp {
   );
   app.use(cors());
 
+  // Forbid reusing a /bundle answer unless its handler allows it, including the errors Express sends
+  // before the handler runs, such as for a malformed escape in the path
+  app.use('/bundle', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.get('/bundle/*', bundle);
 
   app.get('/git', git);

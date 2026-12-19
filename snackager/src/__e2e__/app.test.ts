@@ -21,6 +21,18 @@ describe('/status', () => {
   });
 });
 
+describe('/bundle', () => {
+  it.each(['/bundle/%FF', '/bundle/fixture?platforms=ios,invalid'])(
+    'forbids reusing the error for %s',
+    async (url) => {
+      const response = await supertest(app()).get(url).send();
+
+      expect(response.status).toBe(400);
+      expect(response.get('cache-control')).toBe('no-store');
+    },
+  );
+});
+
 describe('/serve', () => {
   const originalTmpdir = config.tmpdir;
   let tmpdir: string;
