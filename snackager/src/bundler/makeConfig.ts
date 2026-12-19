@@ -5,6 +5,7 @@ import snackRequireContext = require('snack-require-context/snackager');
 import TerserPlugin from 'terser-webpack-plugin';
 import webpack from 'webpack';
 
+import MinifyOncePlugin from './MinifyOncePlugin';
 import RestrictFilesPlugin from './RestrictFilesPlugin';
 import RestrictLoadersPlugin from './RestrictLoadersPlugin';
 import RewriteImportsPlugin from './RewriteImportsPlugin';
@@ -27,6 +28,11 @@ type Options = {
   reanimatedPlugin?: boolean;
   expoRouterPlugin?: boolean;
   noxcturnal?: boolean;
+  // Folder in which a build's platforms and attempts share Babel's output
+  babelCacheDirectory?: string;
+  // Minified scripts that a build's platforms and attempts share, keyed by the SHA-256 of their code
+  // before minification
+  minifiedSources?: Map<string, webpack.sources.Source>;
 };
 
 export default ({
@@ -39,6 +45,8 @@ export default ({
   reanimatedPlugin,
   expoRouterPlugin,
   noxcturnal,
+  babelCacheDirectory,
+  minifiedSources,
 }: Options): webpack.Configuration => {
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
@@ -74,6 +82,7 @@ export default ({
     plugins: [
       new RestrictLoadersPlugin([scriptLoader, assetLoader]),
       new RestrictFilesPlugin(root),
+      new MinifyOncePlugin(minifiedSources ?? new Map()),
       new webpack.DefinePlugin({
         'process.env': { NODE_ENV: JSON.stringify('production') },
         __DEV__: JSON.stringify(false),
@@ -94,6 +103,9 @@ export default ({
           use: {
             loader: scriptLoader,
             options: {
+              // Reuse a file's Babel output on later platforms, which transform it the same way
+              cacheDirectory: babelCacheDirectory,
+              cacheCompression: false,
               babelrc: false,
               configFile: false,
               presets: [

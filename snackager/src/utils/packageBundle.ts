@@ -1,7 +1,9 @@
+import { randomUUID } from 'crypto';
 import enhancedResolve from 'enhanced-resolve';
 import fs from 'fs';
 import _ from 'lodash';
 import MemoryFS from 'memory-fs';
+import os from 'os';
 import path from 'path';
 import semver from 'semver';
 import { UnsupportedSpecifierError } from 'smolpm';
@@ -26,6 +28,8 @@ type UnsafeOptions = {
   platforms: string[];
   installed?: InstalledPackage;
   noxcturnal?: boolean;
+  babelCacheDirectory: string;
+  minifiedSources: Map<string, webpack.sources.Source>;
 };
 
 type Options = {
@@ -55,6 +59,8 @@ async function packageBundleUnsafe({
   base,
   installed,
   noxcturnal,
+  babelCacheDirectory,
+  minifiedSources,
 }: UnsafeOptions): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   const packageDir = installed?.cwd ?? cwd;
   if (!packageDir) {
@@ -123,8 +129,11 @@ async function packageBundleUnsafe({
     );
   }
 
-  const configs = validEntries.map(({ entry, platform }) =>
-    makeConfig({
+  const configs = validEntries.map(({ entry, platform }, index) => ({
+    // Compile the platforms one after another, so each reuses the Babel output of the ones before
+    name: platform,
+    dependencies: index ? [validEntries[index - 1].platform] : undefined,
+    ...makeConfig({
       root: mountRoot,
       packageRoot: packageDir,
       entry,
@@ -150,8 +159,10 @@ async function packageBundleUnsafe({
       // Enable `require.context` and special environment variables replacements for Expo Router
       expoRouterPlugin: pkg.name.startsWith('expo-router'),
       noxcturnal,
+      babelCacheDirectory,
+      minifiedSources,
     }),
-  );
+  }));
 
   logger.info(
     {
@@ -242,17 +253,38 @@ async function packageBundleUnsafe({
   return files;
 }
 
-export default (async function packageBundle({
-  pkg,
-  cwd,
-  deep,
-  externalDependencies,
-  platforms,
-  base,
-  nativeModules,
-  installed,
-  noxcturnal,
-}: Options): Promise<{ [key: string]: { [key: string]: Buffer } }> {
+export default (async function packageBundle(
+  options: Options,
+): Promise<{ [key: string]: { [key: string]: Buffer } }> {
+  // Share Babel's output and minified scripts between platforms and attempts. babel-loader creates
+  // the folder on its first write.
+  const babelCacheDirectory = path.join(os.tmpdir(), `snackager-babel-${randomUUID()}`);
+  try {
+    return await bundleWithRetries(options, babelCacheDirectory, new Map());
+  } finally {
+    await fs.promises
+      .rm(babelCacheDirectory, { recursive: true, force: true })
+      .catch((e) =>
+        logger.warn({ error: e, babelCacheDirectory }, 'could not remove the Babel cache folder'),
+      );
+  }
+});
+
+async function bundleWithRetries(
+  {
+    pkg,
+    cwd,
+    deep,
+    externalDependencies,
+    platforms,
+    base,
+    nativeModules,
+    installed,
+    noxcturnal,
+  }: Options,
+  babelCacheDirectory: string,
+  minifiedSources: Map<string, webpack.sources.Source>,
+): Promise<{ [key: string]: { [key: string]: Buffer } }> {
   let externals = Object.keys(externalDependencies);
   const logMetadata = { pkg };
   const initialPlatforms = platforms;
@@ -268,6 +300,8 @@ export default (async function packageBundle({
         base,
         installed,
         noxcturnal,
+        babelCacheDirectory,
+        minifiedSources,
       });
       initialPlatforms.forEach((platform) => {
         if (!files[platform]) {
@@ -418,4 +452,4 @@ export default (async function packageBundle({
   // This is a fail-safe situation in case the installation of dependencies
   // does not resolve the "Missing modules" reported by the bundler.
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
-});
+}
