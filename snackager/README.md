@@ -14,7 +14,7 @@ yarn bundle react-native-elements | ./node_modules/.bin/bunyan
 
 ## Run tests
 
-Use Bun 1.4.5 to match CI. Run `yarn test` or `bun run test` for unit tests. The script ignores local environment files and runs two workers with each test file isolated. A bare `bun test` lets module mocks leak between files and fails the suite.
+Use Bun 1.5.0 to match CI. Run `yarn test` or `bun run test` for unit tests. The script ignores local environment files and runs two workers with each test file isolated. A bare `bun test` lets module mocks leak between files and fails the suite.
 
 Unit tests need no cloud credentials. Pass a path or filename to focus on one area.
 

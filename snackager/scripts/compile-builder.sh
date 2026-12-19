@@ -4,8 +4,7 @@ cd "$(dirname "$0")/.."
 
 # Compile the Snackager builder's supervisor and its sandboxed bundler with the same Bun
 compile() {
-  NODE_ENV=production "${BUN_COMPILER:-bun}" compile "$@" --tsconfig-override=./tsconfig.compile.json \
-    --no-compile-autoload-dotenv --no-compile-autoload-bunfig
+  bun compile "$@" --tsconfig-override=./tsconfig.compile.json
 }
 
 compile build/builder/supervisor.js --outfile build/builder/snackager-supervisor

@@ -18,7 +18,7 @@ runs:
     - name: Setup Bun
       uses: oven-sh/setup-bun@v2
       with:
-        bun-version: '1.4.5'
+        bun-version: '1.5.0'
 
     - name: 📦 Install dependencies
       run: yarn install --frozen-lockfile --ignore-scripts
