@@ -68,6 +68,42 @@ it('hides `@babel/core` as peer dependency', () => {
   expect(result.pkg.peerDependencies).not.toHaveProperty('@babel/core');
 });
 
+it("answers another peer dependency at the version its range's last comparator names, as a caret range for a lower bound", () => {
+  const pkg = {
+    name: '<package>',
+    version: '1.0.0',
+    peerDependencies: {
+      react: '^18.2.0',
+      'react-dom': '>=16.8.0',
+      'react-native-gesture-handler': '>1.0.0',
+      'react-native-svg': '12.x || 13.x',
+      'react-native-reanimated': '>=2 <4',
+      'expo-font': '*',
+    },
+  };
+  expect(resolveDependencies(pkg, false).dependencies).toEqual({
+    react: '18.2.0',
+    'react-dom': '^16.8.0',
+    'react-native-gesture-handler': '^1.0.0',
+    'react-native-svg': '13.x.0',
+    'react-native-reanimated': '4.0.0',
+    'expo-font': '*',
+  });
+});
+
+it('answers the dependencies Snack provides as peer dependencies, except ignored ones and those a peer dependency names', () => {
+  const pkg = {
+    name: '<package>',
+    version: '1.0.0',
+    peerDependencies: { react: '^18.0.0' },
+    dependencies: { react: '18.2.0', 'react-native': '0.73.0', lodash: '^4.0.0', metro: '0.80.0' },
+  };
+  expect(resolveDependencies(pkg, false).dependencies).toEqual({
+    react: '18.0.0',
+    'react-native': '0.73.0',
+  });
+});
+
 describe('version specifiers', () => {
   function resolveWithDependency(version: string, section = 'dependencies') {
     const pkg = { name: '<package>', version: '1.0.0', [section]: { dependency: version } };
@@ -106,6 +142,10 @@ describe('version specifiers', () => {
     'workspace:github:user/repo',
   ])('blocks %p', (version) => {
     expect(resolveWithDependency(version)).toThrow(UnsupportedVersionPackageError);
+  });
+
+  it.each([[1], [['latest']]])('blocks %p, which is not a string', (version) => {
+    expect(resolveWithDependency(version as never)).toThrow(UnsupportedVersionPackageError);
   });
 
   it('allows non-registry devDependencies while blocking workspace:* in runtime sections', () => {

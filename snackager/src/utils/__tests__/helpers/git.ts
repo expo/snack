@@ -8,10 +8,11 @@ export const getLatestHash = mock();
 export const getLatestCommitDate = mock();
 export const getCachedObj = mock();
 export const cacheObj = mock();
+export const Snack = mock();
 
 mock.module('../../clone', () => ({ clone, getCurrentHash, getLatestHash, getLatestCommitDate }));
 mock.module('../../cacheSnackObj', () => ({ cacheObj, getCachedObj }));
-mock.module('snack-sdk', () => ({ Snack: mock() }));
+mock.module('snack-sdk', () => ({ Snack }));
 
 export function mockCloneDirectory(): Mock<typeof fs.promises.rm> {
   spyOn(fs.promises, 'mkdir').mockResolvedValue(undefined);

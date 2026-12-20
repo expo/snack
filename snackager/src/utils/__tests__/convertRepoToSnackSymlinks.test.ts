@@ -48,10 +48,16 @@ it.each([
   ['escape', 'outside'],
   ['nested/escape', 'outside'],
   ['escape', 'sibling with clone prefix'],
+  ['escape', "clone's parent"],
 ])('rejects subpath %s linked to %s', async (subpath, destination) => {
   addToClone((dirname) => {
-    const target = destination === 'outside' ? outside : path.resolve(dirname + '-outside');
-    if (target !== outside) {
+    const target =
+      destination === 'outside'
+        ? outside
+        : destination === "clone's parent"
+        ? path.resolve(dirname, '..')
+        : path.resolve(dirname + '-outside');
+    if (destination === 'sibling with clone prefix') {
       fs.mkdirSync(target);
       fs.copyFileSync(path.join(outside, 'package.json'), path.join(target, 'package.json'));
     }

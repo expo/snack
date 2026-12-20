@@ -209,6 +209,15 @@ describeWithRedis('build status in Redis', () => {
     await finishBuild(client, next!);
   });
 
+  it('ignores a cached failure while debugging with local files', async () => {
+    const build = await startBuild(client, request);
+    await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'));
+    process.env.DEBUG_LOCAL_FILES = '1';
+    const retry = await startBuild(client, request);
+    expect(retry).not.toBeNull();
+    await finishBuild(client, retry!);
+  });
+
   it('prevents an expired owner from changing the replacement build or its result', async () => {
     const [build, competing] = await Promise.all([
       startBuild(client, request),
@@ -224,5 +233,35 @@ describeWithRedis('build status in Redis', () => {
     );
     expect(await finishBuild(client, build!)).toBe('other-error');
     await expect(startBuild(client, request)).rejects.toThrow('New error');
+  });
+});
+
+describe('build status when Redis fails', () => {
+  const failure = new Error('Redis unavailable');
+  const client = {
+    multi() {
+      const chain = {
+        ttl: () => chain,
+        hget: () => chain,
+        exec: (callback: (e: Error) => void) => callback(failure),
+      };
+      return chain;
+    },
+    eval: (...args: unknown[]) => (args.at(-1) as (e: Error) => void)(failure),
+  } as unknown as redis.RedisClient;
+
+  it('answers that no build is pending, so a request can still use built files', async () => {
+    expect(await isBuildPending(client, 'test/build/unavailable')).toBe(false);
+  });
+
+  it("fails a claim with Redis's error", async () => {
+    await expect(
+      startBuild(client, {
+        statusKey: 'test/build/unavailable',
+        handle: 'unavailable',
+        unavailable: ['ios'],
+        rebuild: false,
+      }),
+    ).rejects.toBe(failure);
   });
 });

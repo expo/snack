@@ -52,6 +52,18 @@ it('reports unexpected errors to Sentry and returns 500', async () => {
   expect(response.setHeader).not.toHaveBeenCalled();
 });
 
+it('names the subpath of a deep import in the report', async () => {
+  const failure = new Error('ENOENT: no such file or directory');
+  servePackage.mockRejectedValueOnce(failure);
+  await request('/bundle/fixture/lib/index@1.0.0?platforms=ios');
+  expect(captureException).toHaveBeenCalledWith(
+    failure,
+    expect.objectContaining({
+      tags: { action: 'serve', package: 'fixture/lib/index@1.0.0', platforms: 'ios' },
+    }),
+  );
+});
+
 it('answers a replayed build failure with 500 without reporting it again', async () => {
   const failure = new CachedBuildError('EPIPE: broken pipe, write');
   const response = await requestWithFailure(failure);

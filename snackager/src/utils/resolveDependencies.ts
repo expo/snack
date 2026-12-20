@@ -46,8 +46,7 @@ export default function resolveDependencies(
 
   for (const name in peerDependencies) {
     if (HIDDEN_PEER_DEPENDENCIES.includes(name)) {
-      // hide from pkg
-      delete pkg.peerDependencies?.[name];
+      delete peerDependencies[name];
     } else if (IGNORED_DEPENDENCIES.includes(name)) {
       // ignore
     } else if (name === 'react-native-vector-icons') {

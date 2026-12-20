@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import process from 'node:process';
 
 import parseRequest from '../parseRequest';
 
@@ -53,4 +54,37 @@ it.each([
     sdkVersion: undefined,
     ...fields,
   });
+});
+
+it.each([
+  ['lodash', 'Failed to parse request'],
+  ['/', 'Failed to parse request'],
+  ['/react-native', "Bundling core module 'react-native' is prohibited"],
+  [
+    '/react-native/Libraries/Image/AssetRegistry',
+    "Bundling core module 'react-native/Libraries/Image/AssetRegistry' is prohibited",
+  ],
+])('rejects %s', (url, message) => {
+  expect(() => parseRequest(url)).toThrow(message);
+});
+
+it('takes the first SDK version and the cache options from the query', () => {
+  expect(
+    parseRequest(
+      '/lodash?sdkVersion=49.0.0&sdkVersion=50.0.0&bypassCache=true&version_snackager=true',
+    ),
+  ).toMatchObject({ sdkVersion: '49.0.0', bypassMetadataCache: true, versionSnackager: true });
+});
+
+it.each([
+  { when: 'with local files', variables: { DEBUG_LOCAL_FILES: '1' }, rebuild: true },
+  { when: 'in development', variables: { NODE_ENV: 'development' }, rebuild: true },
+  { when: 'in a deployed Snackager API', variables: { NODE_ENV: 'production' }, rebuild: false },
+])('rebuilds on request $when: $rebuild', ({ variables, rebuild }) => {
+  process.env = { ...process.env, ...variables };
+  if (!('DEBUG_LOCAL_FILES' in variables)) {
+    delete process.env.DEBUG_LOCAL_FILES;
+  }
+  expect(parseRequest('/lodash?rebuild=true').rebuild).toBe(rebuild);
+  expect(parseRequest('/lodash?rebuild=1').rebuild).toBe(false);
 });

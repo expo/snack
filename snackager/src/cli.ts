@@ -11,11 +11,7 @@ import packageBundle from './utils/packageBundle';
 import parseRequest from './utils/parseRequest';
 import resolveDependencies from './utils/resolveDependencies';
 
-// Disable the Google log-style format when using the CLI, so the bunyan formatter
-// can be used, e.g. "yarn bundle expo-auth-session | ./node_modules/.bin/bunyan"
-setLogFormat('bunyan');
-
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   // always leave files in place for this
   process.env.DEBUG_LOCAL_FILES = '1';
 
@@ -83,6 +79,12 @@ async function main(): Promise<void> {
   });
 }
 
-main()
-  .then(() => console.log('ok!'))
-  .catch((e) => console.error(e));
+// Both Bun's TypeScript entry and the compiled CommonJS entry support this check
+if (require.main === module) {
+  // Write records that `yarn bundle ... | bunyan` can format
+  setLogFormat('bunyan');
+
+  main()
+    .then(() => console.log('ok!'))
+    .catch((e) => console.error(e));
+}

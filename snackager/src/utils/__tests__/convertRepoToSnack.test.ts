@@ -61,6 +61,13 @@ it.each(['../outside', 'src/../outside', 'src/..\\outside'])(
   },
 );
 
+it('rejects a subpath given more than once, which a query string parses as a list', async () => {
+  await expect(
+    getGitSnackObj('https://github.com/expo/example', ['apps', 'demo'] as never),
+  ).rejects.toThrow('must not be ".."');
+  expect(fs.promises.mkdir).not.toHaveBeenCalled();
+});
+
 it('preserves the original error if cleanup fails', async () => {
   getCurrentHash.mockRejectedValueOnce(new Error('invalid revision'));
   remove.mockRejectedValueOnce(new Error('cleanup failed'));
@@ -82,6 +89,7 @@ it.each(['src/foo..bar', 'src/..hidden'])(
 it.each([
   ['Error getting latest hash', getLatestHash, 'latest'],
   ['Error cloning repo', clone, 'HEAD'],
+  ['Error cloning repo', clone, 'latest'],
   ['Error resolving repo revision', getCurrentHash, 'HEAD'],
   ['Error getting repo date', getLatestCommitDate, 'latest'],
 ] as const)('preserves the cause when reporting "%s"', async (context, operation, revision) => {

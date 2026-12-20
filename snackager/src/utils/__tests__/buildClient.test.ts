@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { gzipSync } from 'node:zlib';
 
+import { spyOnFetch } from './helpers/spyOnFetch';
 import { writeFrame } from '../../builder/protocol';
 import type { BuildJob } from '../../builder/runBuild';
 
@@ -82,4 +83,39 @@ it('never builds in the Snackager API pod when the token or the remote build fai
   expect(request).toHaveBeenCalledTimes(1);
   await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 503');
   expect(runBuild).not.toHaveBeenCalled();
+});
+
+it.each([
+  'http://snackager-builder-test.run.app',
+  'https://builder.example.com',
+  `${url}/`,
+  `${url}/build`,
+])('refuses a BUILDER_URL that is not a Cloud Run service URI: %s', async (builderUrl) => {
+  process.env.BUILDER_URL = builderUrl;
+  const request = spyOnFetch();
+  await expect(buildPackage(job)).rejects.toThrow(
+    'Set BUILDER_URL to the Cloud Run service URI without a path.',
+  );
+  expect(request).not.toHaveBeenCalled();
+  expect(runBuild).not.toHaveBeenCalled();
+});
+
+it('cancels the body of a failed answer, which frees its connection', async () => {
+  const cancelled: string[] = [];
+  const failure = (name: string, status: number): Response =>
+    new Response(
+      new ReadableStream({
+        cancel(): void {
+          cancelled.push(name);
+        },
+      }),
+      { status },
+    );
+  spyOnFetch()
+    .mockResolvedValueOnce(failure('metadata server', 500))
+    .mockResolvedValueOnce(new Response('fixture'))
+    .mockResolvedValueOnce(failure('builder', 429));
+  await expect(buildPackage(job)).rejects.toThrow('metadata server returned HTTP 500');
+  await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 429');
+  expect(cancelled).toEqual(['metadata server', 'builder']);
 });

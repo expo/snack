@@ -79,3 +79,11 @@ it('resolves "constructor" only when the registry defines it as a tag', () => {
     isLatest: false,
   });
 });
+
+it('answers that no version is the latest when the package has no latest tag', () => {
+  const meta: PackageSummary = { name: '<package>', 'dist-tags': {}, versions: ['1.0.0'] };
+  expect(findVersion(meta.name, meta, '1.0.0')).toEqual({ version: '1.0.0', isLatest: false });
+  expect(() => findVersion(meta.name, { ...meta, versions: [] }, '*')).toThrow(
+    PackageNotFoundError,
+  );
+});

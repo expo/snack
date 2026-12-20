@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import process from 'node:process';
 
 import { sentryConfig } from '../config';
 
@@ -54,3 +55,20 @@ it('requires the tier on the cluster', () => {
     "environment variable SENTRY_ENVIRONMENT isn't specified",
   );
 });
+
+it('listens on the port PORT names, or on 3012 without it', () => {
+  expect(loadConfig({ PORT: '8080' }).port).toBe(8080);
+  expect(loadConfig({ PORT: undefined }).port).toBe(3012);
+});
+
+// Evaluate the config module again in an environment with these variables changed
+function loadConfig(variables: NodeJS.ProcessEnv): typeof import('../config').default {
+  process.env = { ...process.env, ...variables };
+  for (const [name, value] of Object.entries(variables)) {
+    if (value === undefined) {
+      delete process.env[name];
+    }
+  }
+  delete require.cache[require.resolve('../config')];
+  return require('../config').default;
+}

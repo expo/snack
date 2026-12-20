@@ -103,7 +103,7 @@ describe('fetchMetadata', () => {
     // Served from Redis afterwards, and refreshed when the request bypasses the cache
     expect(await fetchMetadata('@scope/fixture', options)).toEqual(summary);
     expect(fetch).toHaveBeenCalledTimes(1);
-    fetch.mockResolvedValue(Response.json({ name: '@scope/fixture', versions: {} }));
+    fetch.mockResolvedValue(Response.json({ name: '@scope/fixture' }));
     expect(await fetchMetadata('@scope/fixture', { ...options, bypassCache: true })).toEqual({
       name: '@scope/fixture',
       'dist-tags': {},
@@ -136,8 +136,49 @@ describe('fetchMetadata', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves out the dependency sections a manifest lacks', async () => {
+    spyOnFetch().mockResolvedValue(Response.json({ name: 'fixture', version: '1.0.0', main: 'x' }));
+    expect(await fetchManifest('fixture', '1.0.0', { id: 'fixture' })).toStrictEqual({
+      name: 'fixture',
+      version: '1.0.0',
+    });
+  });
+
+  it('asks the registry when Redis fails', async () => {
+    const fetch = spyOnFetch().mockResolvedValue(Response.json({ name: 'fixture', versions: {} }));
+    const set = mock();
+    const get = (_key: string, callback: (e: Error) => void): void =>
+      callback(new Error('Redis unavailable'));
+    expect(
+      await fetchMetadata('fixture', { id: 'fixture', redisClient: { get, set } as never }),
+    ).toEqual({ name: 'fixture', 'dist-tags': {}, versions: [] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the body of a failed answer, which frees its connection', async () => {
+    const cancelled: number[] = [];
+    const failure = (status: number): Response =>
+      new Response(
+        new ReadableStream({
+          cancel(): void {
+            cancelled.push(status);
+          },
+        }),
+        { status },
+      );
+    spyOnFetch()
+      .mockResolvedValueOnce(failure(404))
+      .mockResolvedValueOnce(failure(503));
+    await expect(fetchMetadata('missing', { id: 'missing' })).rejects.toBeInstanceOf(
+      PackageNotFoundError,
+    );
+    await expect(fetchMetadata('busy', { id: 'busy' })).rejects.toThrow('Failed to fetch "busy"');
+    expect(cancelled).toEqual([404, 503]);
+  });
+
   it('answers a missing package as not found and another registry failure as an error to retry', async () => {
-    const fetch = spyOnFetch().mockResolvedValue(new Response('Not Found', { status: 404 }));
+    const fetch = spyOnFetch().mockResolvedValue(new Response(null, { status: 404 }));
     await expect(fetchMetadata('missing', { id: 'missing' })).rejects.toThrow(
       new PackageNotFoundError('Package "missing" not found in the registry'),
     );
@@ -145,12 +186,15 @@ describe('fetchMetadata', () => {
       PackageNotFoundError,
     );
 
-    fetch.mockResolvedValue(new Response('Unavailable', { status: 503 }));
+    fetch.mockResolvedValue(new Response(null, { status: 503 }));
     const failure = fetchMetadata('busy', { id: 'busy' });
     await expect(failure).rejects.not.toBeInstanceOf(PackageNotFoundError);
     await expect(failure).rejects.toThrow(
       'Failed to fetch "busy" from the registry. Try again in a moment.',
     );
+    await expect(failure).rejects.toMatchObject({
+      cause: { message: expect.stringContaining('The registry answered HTTP 503') },
+    });
   });
 
   it('skips Redis when asked to bypass the cache', async () => {
