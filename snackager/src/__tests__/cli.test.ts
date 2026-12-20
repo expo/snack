@@ -99,7 +99,10 @@ it('writes bunyan records and reports a failure when run as the program', async 
     new Response(program.stderr).text(),
     program.exited,
   ]);
-  const records = output.trim().split('\n').map((line) => JSON.parse(line));
+  const records = output
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
   expect(records).toContainEqual(expect.objectContaining({ msg: 'working on Not A Package' }));
   expect(failure).toContain("Module 'Not A Package' is not a valid package name");
   expect(code).toBe(0);
