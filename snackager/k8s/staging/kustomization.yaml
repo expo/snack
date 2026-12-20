@@ -8,6 +8,7 @@ bases:
 patchesStrategicMerge:
 - service-backend.yaml
 - deployment-dev-pool.yaml
+- deployment-cast-ai.yaml
 configMapGenerator:
 - name: snackager-config
   behavior: merge

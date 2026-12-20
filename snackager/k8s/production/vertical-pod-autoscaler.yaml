@@ -7,17 +7,6 @@ spec:
     apiVersion: "apps/v1"
     kind:       Deployment
     name:       snackager
-  # Apply recommendations only to new pods, which a deploy rolls out with at most one pod unavailable;
-  # Auto mode also evicts running pods to resize them, up to half of them at once
+  # Keep recommendations for comparison with the requests in the Deployment
   updatePolicy:
-    updateMode: Initial
-  resourcePolicy:
-    containerPolicies:
-    - containerName: snackager
-      minAllowed:
-        cpu: 150m
-      # Since every build runs on the Snackager builder, a pod uses about 60 MiB. 300 MiB holds 13
-      # fresh npm metadata fetches of the largest packages at once; 39 at once ran out of memory.
-      maxAllowed:
-        cpu: 400m
-        memory: 300Mi
+    updateMode: "Off"
