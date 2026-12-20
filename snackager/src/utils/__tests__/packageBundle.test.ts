@@ -192,6 +192,48 @@ it('bundles the platforms whose entry resolves and leaves the others empty', asy
   );
 });
 
+it('replaces node: imports of built-ins with empty modules on web', async () => {
+  fixture.writeManifest({ main: './index' });
+  fixture.write('index.js', 'module.exports = "native";');
+  fixture.write(
+    'index.web.js',
+    `import { AsyncLocalStorage } from "node:async_hooks";
+     export const storageType = typeof AsyncLocalStorage;
+     export const promises = require("node:fs/promises");
+     export const reporters = require("node:test/reporters");
+     export const loadPromises = () => import("node:fs/promises");`,
+  );
+  const files = await packageBundle(fixture.bundleOptions({ platforms: ['ios', 'web'] }));
+  const web = runBundle(files.web['bundle.js']).fixture;
+  expect(web.storageType).toBe('undefined');
+  expect(web.promises).toEqual({});
+  expect(web.reporters).toEqual({});
+  expect((await web.loadPromises()).default).toBe(web.promises);
+  expect(runBundle(files.ios['bundle.js']).fixture).toBe('native');
+});
+
+it('preserves bare imports and explicit node: externals on web', async () => {
+  fixture.write('node_modules/path/index.js', 'module.exports = "local";');
+  fixture.write('index.js', 'module.exports = [require("path"), require("node:path")];');
+  const files = await packageBundle(
+    fixture.bundleOptions({ externalDependencies: { 'node:path': '*' } }),
+  );
+  const modules = { 'node:path': 'external' };
+  expect(runBundle(files.web['bundle.js'], modules).fixture).toEqual(['local', 'external']);
+});
+
+it.each([
+  ['ios', 'require("node:async_hooks")'],
+  ['web', 'require("node:ws")'],
+  ['web', 'new URL("node:fs", import.meta.url)'],
+  ['web', 'new Worker(new URL("node:fs", import.meta.url))'],
+])('rejects %s builds that use %s', async (platform, expression) => {
+  fixture.write('index.js', `module.exports = ${expression};`);
+  await expect(packageBundle(fixture.bundleOptions({ platforms: [platform] }))).rejects.toThrow(
+    /Module not found: .*node:/,
+  );
+});
+
 it('reads the exports only when no platform has a file entry', async () => {
   fixture.writeManifest({
     main: undefined,

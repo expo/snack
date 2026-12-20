@@ -1,5 +1,6 @@
 import fs from 'fs';
 import uniq from 'lodash/uniq';
+import { builtinModules } from 'node:module';
 import process from 'node:process';
 import snackRequireContext = require('snack-require-context/snackager');
 import TerserPlugin from 'terser-webpack-plugin';
@@ -90,7 +91,7 @@ export default ({
       ],
     },
     plugins: [
-      ...(platform !== 'web' ? [resolveNativeExports] : []),
+      platform === 'web' ? ignoreNodeBuiltins : resolveNativeExports,
       ...(platform !== 'web' && entryRequest ? [new StopOnBuildFailurePlugin(entryRequest)] : []),
       ...(firebase ? [new FirebaseModulesPlugin(firebase.version, firebase.subpath)] : []),
       new RestrictLoadersPlugin([scriptLoader, assetLoader]),
@@ -201,6 +202,32 @@ function resolveNativeExports(compiler: webpack.Compiler): void {
         // Keep webpack's defaults for dependencies that offer only browser and Node builds
         data.resolveOptions = { ...data.resolveOptions, conditionNames: ['react-native', '...'] };
       }
+    });
+  });
+}
+
+// Exclude Bun's extra modules. Of the Node built-ins that require the node: prefix,
+// Bun 1.5 lists only node:sqlite in builtinModules.
+const nodeBuiltins = new Set([
+  ...builtinModules
+    .filter((name) => !name.startsWith('bun:') && !['bun', 'undici', 'ws'].includes(name))
+    .map((name) => (name.startsWith('node:') ? name : `node:${name}`)),
+  'node:sea',
+  'node:sqlite',
+  'node:test',
+  'node:test/reporters',
+]);
+
+// Tap resolve after webpack checks externals. Requests with a scheme skip resolve.alias,
+// so return the module webpack would create for an alias to false.
+function ignoreNodeBuiltins(compiler: webpack.Compiler): void {
+  compiler.hooks.normalModuleFactory.tap('ignoreNodeBuiltins', (factory) => {
+    factory.hooks.resolve.tap('ignoreNodeBuiltins', ({ request, dependencies, context }) => {
+      const dependency = dependencies[0];
+      if (nodeBuiltins.has(request) && !['url', 'worker'].includes(dependency.category)) {
+        return dependency.createIgnoredModule(context);
+      }
+      return undefined;
     });
   });
 }
