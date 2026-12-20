@@ -16,7 +16,7 @@ export const sandbox = '/usr/local/gcp/bin/sandbox';
 const bundler = path.join(__dirname, 'snackager-bundler');
 const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 
-// Leave time for cleanup before the API's 300-second response header timeout
+// Leave time for cleanup before the API's 300-second idle timeout
 const buildLimitSeconds = 280;
 
 export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Artifact[]> {

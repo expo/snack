@@ -234,12 +234,10 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   return { name: fullName, version: pkg.version, pending: true };
 }
 
-// Ask S3 for a platform's empty `.done` marker and answer its HTTP status: 200 when the platform's
-// files are complete, 403 when they are not. Ask with GET rather than HEAD, because Node's fetch closes
-// the connection after a HEAD request and keeps it open after a GET, so later checks skip the TCP and
-// TLS setup: from the cluster, a check takes about 60 ms on an open connection and 140 ms on a new one.
-// A check occasionally stalls, fails to connect, or gets a 5xx from S3, which says nothing about the
-// files, so give each attempt 3 seconds and ask again rather than fail the request or rebuild.
+// S3 returns 200 for a platform's empty `.done` marker and 403 when it's missing. Use GET so both
+// Bun and Node can reuse the connection. Node closes it after HEAD. From the cluster, a check on
+// Node took about 60 ms on an open connection and 140 ms on a new one. Retry timeouts, connection
+// failures and 5xx responses because none tells us whether the platform's files are complete.
 const markerTimeoutMs = 3000;
 const markerAttempts = 3;
 
@@ -255,8 +253,7 @@ async function checkMarker(url: string, logMetadata: object): Promise<number> {
       }
       reason = `HTTP ${response.status}`;
     } catch (e) {
-      // Node's fetch rejects with a TimeoutError when the signal fires, and with a TypeError whose
-      // cause names the failure when the connection, DNS lookup or TLS handshake fails
+      // Bun includes the connection error code in the TypeError message. Node puts it in the cause.
       if ((e as { name?: unknown }).name !== 'TimeoutError' && !(e instanceof TypeError)) {
         throw e;
       }

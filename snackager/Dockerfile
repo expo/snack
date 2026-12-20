@@ -75,7 +75,8 @@ RUN scripts/compile-builder.sh
 
 FROM runtime AS bun-api
 ENV NODE_OPTIONS=""
-CMD ["bun", "--no-env-file", "build/index.js"]
+# Send unhandled rejections to Raven's uncaughtException handler before the API exits
+CMD ["bun", "--no-env-file", "--unhandled-rejections=throw", "build/index.js"]
 
 # --- Production - Run Snackager in production
 FROM runtime AS production

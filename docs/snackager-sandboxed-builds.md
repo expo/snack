@@ -32,7 +32,7 @@ Cloud Run can reject a queued request before the supervisor receives it. The API
 
 The [sandboxed bundler](../snackager/src/builder/bundler.ts) asks the supervisor to resolve npm packages and stream tarballs over stdin and stdout. The supervisor downloads only previously resolved tarballs from the npm or Yarn registry. It rejects redirects, limits lookups and downloads to 4,000 each and caps tarball traffic at 256 MiB per build.
 
-Cancellation and the 280-second deadline stop the build. The deadline leaves time to delete the sandbox before the API’s 300-second wait for response headers ends ([undici’s default `headersTimeout`](https://undici.nodejs.org/#/docs/api/Client?id=parameter-clientoptions)) and before the 360-second service timeout. If the deadline expires, the API caches the package error for five minutes. Requests that encounter the cached error receive HTTP 422. After it expires, a new request can start another build.
+The supervisor stops the build when the API cancels the request or the build reaches 280 seconds. The deadline leaves time to delete the sandbox and report the failure before [Bun’s 300-second HTTP idle timeout](https://bun.com/docs/runtime/environment-variables#configuring-bun) and Cloud Run’s 360-second request timeout. If the build reaches its deadline, the API caches the package error for five minutes. Requests that encounter the cached error receive HTTP 422. After it expires, a new request can start another build.
 
 The sandbox shares the instance’s memory. When the kernel kills the sandbox for exceeding that memory, the supervisor reports that the package ran out of memory, and the Snackager API caches that failure for a day.
 
