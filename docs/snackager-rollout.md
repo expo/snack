@@ -1,11 +1,10 @@
 # Snackager rollout
 
-[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) use the same image, and the Snackager API sends every build to the Snackager builder. Run the [Bun test suite](../snackager/README.md#run-tests) in CI while the Snackager API still runs on Node. Enable each release in staging first: record the digest, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous image and settings available for rollback.
+[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) use the same image, and the Snackager API sends every build to the Snackager builder. Both run on Bun: the API through the [`bun-api` Docker target](../snackager/Dockerfile) that [Skaffold](../snackager/skaffold.yaml) selects, the builder as compiled programs. Enable each release in staging first: record the digest, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous image and settings available for rollback.
 
 | Release | Change | Check |
 |---|---|---|
-| 1 | Select the [`bun-api` Docker target](../snackager/Dockerfile) in [Skaffold](../snackager/skaffold.yaml). | Check health, version, CORS, Redis, S3, error reporting and connection reuse through the load balancer. |
-| 2 | Optionally set the Snackager builder module’s `noxcturnal_packages` for selected versioned handles. | Test the native addon on Linux x64 and compare behavior on every supported SDK. Check TSX, worklets, Router and codegen. |
+| 1 | Optionally set the Snackager builder module’s `noxcturnal_packages` for selected versioned handles. | Test the native addon on Linux x64 and compare behavior on every supported SDK. Check TSX, worklets, Router and codegen. |
 
 The Snackager builder does not yet cancel a stalled registry lookup or limit decoded package metadata, because the pinned `smolpm` canary lacks `signal` and `maxPackumentBytes`. When a release adds them, pin it and pass the build signal and a decoded metadata limit to [`createRegistry`](../snackager/src/builder/registry.ts). Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
 
@@ -22,6 +21,8 @@ To roll back the Snackager API, run `kubectl -n ENVIRONMENT rollout undo deploym
 
 ## Comparison
 
-Use an uncached handle, concurrent requests and a subsequent hit. `bypassCache` refreshes only registry metadata. Include `graphql-tag@2.13.0`, `react-native-paper@5.15.5`, `mapbox-gl@3.37.0`, a subpath and the known `react-native-screens@4.26.2` failure.
+After deploying the API to staging, check `/status`, `/version` and CORS through the load balancer. Verify that Sentry reports errors under the deployed revision. Check the load balancer logs for HTTP 502 responses when it reuses idle connections.
+
+Check Redis and S3 with an uncached handle, concurrent requests and a subsequent hit. `bypassCache` refreshes only registry metadata. Include `graphql-tag@2.13.0`, `react-native-paper@5.15.5`, `mapbox-gl@3.37.0`, a subpath and the known `react-native-screens@4.26.2` failure.
 
 Compare decoded hashes for every release except the noxcturnal trial, which changes generated code. For the trial, use unpublished builds first, then a package-specific [cache version](../snackager/src/cache-busting.ts) so rollback can restore the previous Babel bundles.

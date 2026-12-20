@@ -11,6 +11,8 @@ build:
             dest: /app
       docker:
         dockerfile: snackager/Dockerfile
+        # Run the Snackager API on Bun, which also runs the builder's compiled programs
+        target: bun-api
         buildArgs:
           node_version: 22.23.5
           APP_VERSION: v{{.GITHUB_SHA}}
