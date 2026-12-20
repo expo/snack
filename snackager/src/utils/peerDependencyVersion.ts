@@ -1,11 +1,10 @@
 import semver from 'semver';
 
 /**
- * Answers the version that Snack asks for a peer dependency: the one a Snack adds when the peer is
- * missing, and the one the bundler installs when it needs the peer's sources. It reads the last
- * alternative of the declared range and answers the version that alternative names last, when the
- * range accepts it, as in `^18.2.0`. Otherwise it answers the alternative itself, as in `>=2 <4`
- * or `13.x`, and resolving it picks a published version within it.
+ * Suggests a version for a missing peer and tells the bundler what to install when it needs
+ * the peer's sources. A lone lower bound in the last alternative becomes a caret range,
+ * so `>4.0.0` gives `^4.0.0`. Otherwise, pin the version named by the final operand if the
+ * declaration accepts it, as in `^18.2.0`. Leave ranges such as `>=2 <4` or `13.x` to the resolver.
  */
 export default function peerDependencyVersion(range: string): string {
   const alternative = range.split('||').pop()!.trim().replace(/\s+/g, ' ');
