@@ -167,9 +167,7 @@ describe('fetchMetadata', () => {
         }),
         { status },
       );
-    spyOnFetch()
-      .mockResolvedValueOnce(failure(404))
-      .mockResolvedValueOnce(failure(503));
+    spyOnFetch().mockResolvedValueOnce(failure(404)).mockResolvedValueOnce(failure(503));
     await expect(fetchMetadata('missing', { id: 'missing' })).rejects.toBeInstanceOf(
       PackageNotFoundError,
     );
