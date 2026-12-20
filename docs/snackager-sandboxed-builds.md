@@ -26,6 +26,8 @@ The Snackager API resolves versions, checks S3 and claims a build in Redis. It p
 
 [Cloud Run](https://docs.cloud.google.com/run/docs/code-execution) can reuse the supervisor across requests. Each request gets a fresh sandbox through [`sandbox do`](https://docs.cloud.google.com/run/docs/reference/sandbox-cli). Its flags are literals apart from a random sandbox name, and everything specific to a job reaches the sandboxed bundler inside the job on stdin. Each instance accepts one build at a time, and the supervisor refuses to start without the launcher. Every image carries the supervisor and the sandboxed bundler, compiled ahead of time by the image’s Bun. The Snackager builder’s service account needs no project roles. The sandbox has no network or credentials.
 
+Cloud Run can reject a queued request before the supervisor receives it. The API retries after HTTP 429, or after HTTP 500 if the response says the request was aborted for lack of an instance. The delays of 1, 2, 4 and 8 seconds count toward the API’s 360-second deadline for the builder request. [Cloud Run troubleshooting guide](https://docs.cloud.google.com/run/docs/troubleshooting#abort-request)
+
 ## Build boundary
 
 The [sandboxed bundler](../snackager/src/builder/bundler.ts) asks the supervisor to resolve npm packages and stream tarballs over stdin and stdout. The supervisor downloads only previously resolved tarballs from the npm or Yarn registry. It rejects redirects, limits lookups and downloads to 4,000 each and caps tarball traffic at 256 MiB per build.
