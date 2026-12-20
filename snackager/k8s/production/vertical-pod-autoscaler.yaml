@@ -7,8 +7,10 @@ spec:
     apiVersion: "apps/v1"
     kind:       Deployment
     name:       snackager
+  # Apply recommendations only to new pods, which a deploy rolls out with at most one pod unavailable;
+  # Auto mode also evicts running pods to resize them, up to half of them at once
   updatePolicy:
-    updateMode: Auto
+    updateMode: Initial
   resourcePolicy:
     containerPolicies:
     - containerName: snackager
