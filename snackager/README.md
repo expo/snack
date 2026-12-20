@@ -24,6 +24,8 @@ yarn test bundler
 
 Run `yarn test:e2e` for end-to-end tests with local Git repositories and packages from the public registry. Run `yarn lint` to check types and lint both suites.
 
+Run `yarn coverage` for a table of statement, branch, function and line coverage and an LCOV report in `coverage/lcov.info`. The totals include untested source files. Branches cover `if` and ternary arms, switch case entries, default initializers, loop predicates and both paths of short-circuit expressions such as `?.` and `??=`. Run `yarn coverage text-summary` for totals only.
+
 The build status tests use a disposable Redis instance on localhost. To include them locally, set `SNACKAGER_TEST_REDIS_PORT` to its port when running `yarn test`. CI supplies the port of its Redis service. Use a dedicated test instance and keep the staging Redis proxy on a different port.
 
 ## Git import cache privacy
