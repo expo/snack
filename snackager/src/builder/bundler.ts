@@ -43,6 +43,17 @@ async function main(): Promise<void> {
   }
 
   const packages = new Map<string, Pkg>();
+  // Ask the supervisor once per range, since smolpm looks up every range again in each install, such
+  // as the one that adds webpack's missing modules
+  const lookups = new Map<string, Promise<Pkg>>();
+  async function lookUp(name: string, spec: string): Promise<Pkg> {
+    const pkg = (await new Response(request('pkg', name, spec)).json()) as SerializedPackage;
+    const key = pkg.name + '@' + pkg.version;
+    if (!packages.has(key)) {
+      packages.set(key, { ...pkg, optional: new Set(pkg.optional) });
+    }
+    return packages.get(key)!;
+  }
   const registry: Registry = {
     async pkg(name, spec) {
       // Reject the names that smolpm's registry rejects but the supervisor's check of the request
@@ -50,12 +61,15 @@ async function main(): Promise<void> {
       if (!name || name.length > 214) {
         throw new InvalidPackageNameError(name);
       }
-      const pkg = (await new Response(request('pkg', name, spec)).json()) as SerializedPackage;
-      const key = pkg.name + '@' + pkg.version;
-      if (!packages.has(key)) {
-        packages.set(key, { ...pkg, optional: new Set(pkg.optional) });
+      const key = JSON.stringify([name, spec]);
+      let lookup = lookups.get(key);
+      if (!lookup) {
+        lookup = lookUp(name, spec);
+        lookups.set(key, lookup);
+        // Ask again after a failure, as smolpm would without this cache
+        lookup.catch(() => lookups.delete(key));
       }
-      return packages.get(key)!;
+      return lookup;
     },
     async tarball(pkg) {
       return request('tarball', pkg.name, pkg.version);
