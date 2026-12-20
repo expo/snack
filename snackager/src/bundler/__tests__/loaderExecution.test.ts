@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import fs from 'fs';
 import process from 'node:process';
 import vm from 'node:vm';
@@ -312,8 +312,94 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  installDependencies.mockReset();
   process.removeListener(executionEvent, recordExecution);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+it.each(['ios', 'android'])('stops after %s fails to build a package module', async (platform) => {
+  const run = spyOn(webpack.Compiler.prototype, 'run');
+  writeFixtureFile('index.js', 'require("missing-peer"); module.exports = require("./broken");');
+  writeFixtureFile('broken.js', 'module.exports = 42;');
+  writeFixtureFile(`broken.${platform}.js`, 'module.exports = ;');
+  const failure = await bundleFixturePackage({ platforms: ['ios', 'android', 'web'] }).catch(
+    (e: unknown) => e,
+  );
+  expect(failure).toBeInstanceOf(UnbundleablePackageError);
+  expect(failure).toMatchObject({
+    retryable: false,
+    message: expect.stringContaining(`broken.${platform}.js`),
+  });
+  expect(run).toHaveBeenCalledTimes(platform === 'ios' ? 1 : 2);
+  expect(installDependencies).not.toHaveBeenCalled();
+});
+
+it('stops after iOS fails to build a module reached through a directory index', async () => {
+  const run = spyOn(webpack.Compiler.prototype, 'run');
+  writePackageManifest({ browser: { 'unused-peer': false } });
+  writeFixtureFile('index.js', 'require("missing-peer"); module.exports = require("./lib");');
+  writeFixtureFile('lib/index.js', 'module.exports = 42;');
+  writeFixtureFile('lib/index.ios.js', 'module.exports = ;');
+  const failure = await bundleFixturePackage({ platforms: ['ios', 'android', 'web'] }).catch(
+    (e: unknown) => e,
+  );
+  expect(failure).toMatchObject({ message: expect.stringContaining('lib/index.ios.js') });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(installDependencies).not.toHaveBeenCalled();
+});
+
+it.each(['dependency', 'directory import'])(
+  'retries when a missing subpath changes a %s',
+  async (source) => {
+    writePackageManifest({ main: './index' });
+    if (source === 'dependency') {
+      writeFixtureFile('index.ios.js', 'module.exports = require("peer");');
+      writeFixtureFile('node_modules/peer/package.json', '{"name":"peer","version":"1.0.0"}');
+      writeFixtureFile('node_modules/peer/index.js', 'module.exports = require("../../broken");');
+      writeFixtureFile('broken.js', 'module.exports = ;');
+    } else {
+      writeFixtureFile('index.ios.js', 'module.exports = require("./lib");');
+      writeFixtureFile('lib/package.json', '{"react-native":"../node_modules/peer/native"}');
+      writeFixtureFile('lib/index.js', 'module.exports = ;');
+    }
+    writeFixtureFile('index.android.js', 'module.exports = require("peer/android");');
+    installDependencies.mockImplementationOnce(() => {
+      writeFixtureFile('node_modules/peer/index.js', 'module.exports = 42;');
+      writeFixtureFile('node_modules/peer/native.js', 'module.exports = 42;');
+      writeFixtureFile('node_modules/peer/android.js', 'module.exports = 43;');
+    });
+    const files = await bundleFixturePackage({ platforms: ['ios', 'android'] });
+    expect(files.ios['bundle.js'].toString()).toContain('42');
+    expect(files.android['bundle.js'].toString()).toContain('43');
+  },
+);
+
+it('retries when a browser mapping redirects a directory to a fallback index', async () => {
+  writePackageManifest({ main: './index', browser: { './lib': './redirect' } });
+  writeFixtureFile(
+    'redirect/package.json',
+    '{"react-native":"../node_modules/peer/native","main":"../lib/index.js"}',
+  );
+  writeFixtureFile('index.ios.js', 'module.exports = require("./lib");');
+  writeFixtureFile('index.android.js', 'module.exports = require("peer/native");');
+  writeFixtureFile('lib/index.js', 'module.exports = ;');
+  installDependencies.mockImplementationOnce(() => {
+    writeFixtureFile('node_modules/peer/native.js', 'module.exports = "installed native file";');
+  });
+  const files = await bundleFixturePackage({ platforms: ['ios', 'android'] });
+  for (const platform of ['ios', 'android']) {
+    expect(files[platform]['bundle.js'].toString()).toContain('installed native file');
+  }
+});
+
+it('leaves out web when only the .web.js module fails to build', async () => {
+  writeFixtureFile('index.js', 'module.exports = require("./broken");');
+  writeFixtureFile('broken.js', 'module.exports = 42;');
+  writeFixtureFile('broken.web.js', 'module.exports = ;');
+  const files = await bundleFixturePackage({ platforms: ['ios', 'android', 'web'] });
+  expect(files.ios['bundle.js'].length).toBeGreaterThan(0);
+  expect(files.android['bundle.js'].length).toBeGreaterThan(0);
+  expect(files.web['bundle.js'].length).toBe(0);
 });
 
 function bundleFixturePackage(

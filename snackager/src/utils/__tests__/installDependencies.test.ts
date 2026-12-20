@@ -16,6 +16,7 @@ import { mockRegistry } from './helpers/mockRegistry';
 import { UnbundleablePackageError } from '../../errors';
 import installDependencies from '../installDependencies';
 import installPackage from '../installPackage';
+import packageBundle from '../packageBundle';
 
 it('installs newly discovered peer or subpath dependencies into the smolpm view', async () => {
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
@@ -50,6 +51,39 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     expect(
       fs.readFileSync(path.join(installed.mountRoot, 'node_modules/@scope/peer/index.js'), 'utf8'),
     ).toBe('module.exports = "peer";');
+  } finally {
+    await installed?.view.release();
+    await fs.promises.rm(storeDir, { recursive: true, force: true });
+  }
+});
+
+it.each([undefined, '.'])('recovers the native entry (subpath %p)', async (deep) => {
+  const pkg = { name: 'fixture', version: '1.0.0' };
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
+  const registry = mockRegistry({
+    fixture: {
+      files: {
+        'package.json': JSON.stringify({ ...pkg, 'react-native': '../peer/native.js' }),
+        'index.ios.js': 'module.exports = ;',
+        'index.android.js': 'module.exports = require("peer");',
+      },
+    },
+    peer: { files: { 'native.js': 'module.exports = "installed native entry";' } },
+  });
+  let installed: Awaited<ReturnType<typeof installPackage>> | undefined;
+  try {
+    installed = await installPackage(pkg, { registry, storeDir });
+    const files = await packageBundle({
+      pkg,
+      deep,
+      installed,
+      base: 'https://example.com/fixture',
+      platforms: ['ios', 'android'],
+      externalDependencies: {},
+    });
+    for (const platform of ['ios', 'android']) {
+      expect(files[platform]['bundle.js'].toString()).toContain('installed native entry');
+    }
   } finally {
     await installed?.view.release();
     await fs.promises.rm(storeDir, { recursive: true, force: true });

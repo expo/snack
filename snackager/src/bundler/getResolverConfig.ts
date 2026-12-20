@@ -6,9 +6,13 @@ export default function getResolverConfig(platform: string): ResolveOptions {
   return {
     // TODO: figure out whether AssetResolver as a plugin is obsolete and can be removed
     plugins: [new AssetResolver({ platform })],
-    mainFields: [...(platform !== 'web' ? ['react-native'] : []), 'browser', 'module', 'main'],
+    mainFields: getMainFields(platform),
     extensions: createPlatformExtensions(platform),
   };
+}
+
+export function getMainFields(platform: string): string[] {
+  return [...(platform !== 'web' ? ['react-native'] : []), 'browser', 'module', 'main'];
 }
 
 // See @expo/metro-config extensions - through EXPO_DEBUG=true npx expo start
