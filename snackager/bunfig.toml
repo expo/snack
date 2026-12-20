@@ -1,4 +1,4 @@
 [test]
 root = "src"
 pathIgnorePatterns = ["**/__e2e__/**"]
-preload = ["./src/__tests__/setup.ts"]
+preload = ["./src/__tests__/coverage.ts", "./src/__tests__/setup.ts"]

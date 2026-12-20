@@ -8,3 +8,4 @@ logs/*.log
 tmp/*
 
 build/
+coverage/

@@ -12,7 +12,8 @@
     "test": "bun test --no-env-file --parallel=2",
     "test:e2e": "bun test --no-env-file --isolate --config=./bunfig.e2e.toml --timeout 300000",
     "bundle": "env-cmd -e test bun src/cli.ts",
-    "lint": "node_modules/.bin/tsc --noEmit && eslint ."
+    "lint": "node_modules/.bin/tsc --noEmit && eslint .",
+    "coverage": "bun --no-env-file scripts/branch-coverage.ts --run"
   },
   "dependencies": {
     "@babel/core": "^7.23.6",
@@ -59,6 +60,8 @@
     "webpack": "^5.40.0"
   },
   "devDependencies": {
+    "@babel/plugin-proposal-logical-assignment-operators": "^7.12.13",
+    "@babel/plugin-proposal-optional-chaining": "^7.20.0",
     "@google-cloud/secret-manager": "^5.0.1",
     "@tsconfig/node22": "^22.0.5",
     "@types/cors": "^2.8.8",
@@ -81,6 +84,10 @@
     "bun-types": "1.5.0",
     "eslint": "^8.49.0",
     "eslint-config-universe": "^12.0.0",
+    "istanbul-lib-coverage": "^3.0.0",
+    "istanbul-lib-instrument": "^6.0.0",
+    "istanbul-lib-report": "^3.0.0",
+    "istanbul-reports": "^3.1.3",
     "js-yaml": "^4.1.0",
     "prettier": "^3.0.3",
     "supertest": "^6.1.3",
@@ -89,7 +96,8 @@
   "eslintConfig": {
     "extends": "universe/node",
     "ignorePatterns": [
-      "build"
+      "build",
+      "coverage"
     ]
   },
   "volta": {

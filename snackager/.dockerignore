@@ -5,3 +5,4 @@ Dockerfile
 build_image.sh
 /skaffold.yaml
 /k8s/
+coverage/
