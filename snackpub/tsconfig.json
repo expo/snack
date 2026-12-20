@@ -13,7 +13,8 @@
     "noUnusedParameters": true,
     "resolveJsonModule": true,
     "moduleResolution": "node",
-    "useUnknownInCatchVariables": false
+    "useUnknownInCatchVariables": false,
+    "types": ["node", "jest"]
   },
   "include": ["src"]
 }
