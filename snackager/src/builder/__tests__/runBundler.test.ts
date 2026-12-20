@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from 'bun:test';
 import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
@@ -74,6 +74,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   if (holder) {
     try {
       process.kill(holder);
@@ -307,6 +308,44 @@ it('stops a cancelled build and deletes its sandbox while the sandbox holds the 
   await expect(runBundler(job, request.signal)).rejects.toThrow('The client went away.');
   expectSandboxDeleted();
 });
+
+const deadlineError = {
+  name: 'UnbundleablePackageError',
+  message: "Bundling took longer than the builder's 280-second limit",
+  retryable: true,
+};
+
+it('reports a retryable package error if the deadline expires before sandbox launch', async () => {
+  scenario = 'build';
+  jest.useFakeTimers();
+  const result = runBundler(job, new AbortController().signal);
+  jest.advanceTimersByTime(280_000);
+  await expect(result).rejects.toMatchObject(deadlineError);
+  expect(spawns).toEqual([]);
+});
+
+it.each([
+  { reason: 'the deadline', counts: [], failure: deadlineError },
+  {
+    reason: 'an out-of-memory kill',
+    counts: ['oom_kill 3\n', 'oom_kill 4\n'],
+    failure: {
+      name: 'UnbundleablePackageError',
+      message: 'Bundling ran out of memory',
+      retryable: false,
+    },
+  },
+])(
+  'reports $reason and deletes the sandbox when the build deadline expires',
+  async ({ counts, failure }) => {
+    scenario = 'wait';
+    vmstat = [...counts];
+    jest.useFakeTimers();
+    onSpawn = (child) => child.once('spawn', () => jest.advanceTimersByTime(280_000));
+    await expect(runBundler(job, new AbortController().signal)).rejects.toMatchObject(failure);
+    expectSandboxDeleted();
+  },
+);
 
 function sandboxName(): string {
   const option = '--sandbox-name=';
