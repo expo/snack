@@ -118,6 +118,48 @@ it('bundles the platforms whose entry resolves and leaves the others empty', asy
   );
 });
 
+it('resolves dependency exports in manifest order with the conditions for each platform', async () => {
+  fixture.write(
+    'index.js',
+    'module.exports = [require("dependency"), require("dependency/browser"), require("dependency/commonjs")];',
+  );
+  fixture.writeManifest(
+    {
+      name: 'dependency',
+      exports: {
+        '.': { 'react-native': './native.js', browser: './browser.js' },
+        './browser': { node: './node.js', browser: './browser.js' },
+        './commonjs': { require: './commonjs.js', 'react-native': './native.js' },
+      },
+    },
+    'node_modules/dependency/package.json',
+  );
+  for (const build of ['node', 'native', 'browser', 'commonjs']) {
+    fixture.write(`node_modules/dependency/${build}.js`, `module.exports = "${build}";`);
+  }
+  const files = await packageBundle(
+    fixture.bundleOptions({ platforms: ['ios', 'android', 'web'] }),
+  );
+  expect(runBundle(files.ios['bundle.js']).fixture).toEqual(['native', 'browser', 'commonjs']);
+  expect(runBundle(files.android['bundle.js']).fixture).toEqual(['native', 'browser', 'commonjs']);
+  expect(runBundle(files.web['bundle.js']).fixture).toEqual(['browser', 'browser', 'commonjs']);
+});
+
+it('keeps the Firestore pipelines API when another package imports it on native', async () => {
+  fixture.write('index.js', 'module.exports = require("@firebase/firestore/pipelines");');
+  fixture.writeManifest(
+    {
+      name: '@firebase/firestore',
+      exports: { './pipelines': { 'react-native': './index.js', browser: './pipelines.js' } },
+    },
+    'node_modules/@firebase/firestore/package.json',
+  );
+  fixture.write('node_modules/@firebase/firestore/index.js', 'module.exports = {};');
+  fixture.write('node_modules/@firebase/firestore/pipelines.js', 'exports.Pipeline = () => {};');
+  const files = await packageBundle(fixture.bundleOptions({ platforms: ['android'] }));
+  expect(typeof runBundle(files.android['bundle.js']).fixture.Pipeline).toBe('function');
+});
+
 it('stops at a failed index entry of a package without main fields', async () => {
   fixture.writeManifest({ main: undefined });
   fixture.write('index.js', 'module.exports = ;');
