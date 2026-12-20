@@ -14,6 +14,12 @@ export function getMainFields(platform: string): string[] {
   return [...(platform !== 'web' ? ['react-native'] : []), 'browser', 'module', 'main'];
 }
 
+export function useNativeExports(request: string): boolean {
+  // Keep Firestore on the same files as saved bundles so the modular and compat APIs share
+  // classes. Firebase 13.5.1 also maps the native pipelines entry to a file without Pipeline.
+  return !/^@firebase\/firestore(?:-compat)?(?:\/|$)/.test(request);
+}
+
 // See @expo/metro-config extensions - through EXPO_DEBUG=true npx expo start
 const EXTENSIONS_LANGUAGE = ['ts', 'tsx', 'mjs', 'js', 'jsx', 'json', 'cjs'];
 const EXTENSIONS_PLATFORM = {
