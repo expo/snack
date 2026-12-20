@@ -25,7 +25,10 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
   }
   const name = 'job-' + randomUUID();
   const controller = new AbortController();
-  const deadline = AbortSignal.timeout(330_000);
+  // Answer before the Snackager API stops waiting: its fetch gives up on response headers after 300
+  // seconds on Node (undici's default headersTimeout) and on Bun, and Cloud Run ends the request
+  // after 360
+  const deadline = AbortSignal.timeout(280_000);
   const cancelled = AbortSignal.any([controller.signal, deadline, signal]);
   // Read the count before the abort check: no await may come between the check and the listener
   const oomKills = await countOomKills();
@@ -46,6 +49,8 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
     bundler,
   ]);
 
+  // Wait for the launcher to exit rather than for its pipes to close, which after a kill can take
+  // until the sandbox is deleted
   const exited = new Promise<number | null>((resolve) => {
     child.once('error', (e) => {
       controller.abort(e);
@@ -53,7 +58,7 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
         resolve(null);
       }
     });
-    child.once('close', resolve);
+    child.once('exit', resolve);
   });
   let logged = 0;
   child.stderr.on('data', (chunk: Buffer) => {
@@ -62,9 +67,20 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
       console.error(JSON.stringify({ job: name, message: chunk.toString() }));
     }
   });
-  child.stdin.on('error', (e) => controller.abort(e));
+  // A write fails with EPIPE once the bundler stops reading, which it does when it has finished or
+  // failed, so leave the result to its final message or to the end of its output. Abort on any
+  // other error, such as a limit that serveRegistry enforces by destroying stdin.
+  child.stdin.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EPIPE') {
+      controller.abort(e);
+    }
+  });
   const stop = (): void => {
     child.kill('SIGKILL');
+    // Stop reading too, since the sandboxed process can hold the launcher's pipes open until the
+    // sandbox is deleted
+    child.stdout.destroy();
+    child.stdin.destroy();
   };
   cancelled.addEventListener('abort', stop, { once: true });
   try {

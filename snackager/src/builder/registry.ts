@@ -4,6 +4,11 @@ import { createRegistry, type Pkg } from 'smolpm';
 import { classifyInstallFailure } from './installFailure';
 import { describeFailure, type Frame, maxJobBytes, MiB, writeFrame } from './protocol';
 import { registry as registryUrl } from './settings';
+import { UnbundleablePackageError } from '../errors';
+
+// @expo/webpack-config@0.17.4 makes more than 1,197 lookups, and expo@59.0.5 makes 837 downloads
+// because the install that adds webpack's missing modules downloads every package again
+export const maxRequests = 4000;
 
 // Only download tarballs from metadata this job resolved. Never accept a URL from the bundler.
 export async function* serveRegistry(
@@ -15,6 +20,9 @@ export async function* serveRegistry(
   const packages = new Map<string, Pkg>();
   const requests = new Set<Promise<void>>();
   const counts = { pkg: 0, tarball: 0 };
+  // Stop downloads when the bundler's output ends, since it can no longer read the replies
+  const finished = new AbortController();
+  const replies = AbortSignal.any([signal, finished.signal]);
   let outputStarted = false;
   let bytes = 0;
 
@@ -37,7 +45,7 @@ export async function* serveRegistry(
         if (url.origin !== registryUrl && url.origin !== 'https://registry.npmjs.org') {
           throw new Error('Package tarball is outside the npm registry.');
         }
-        const response = await fetch(url, { redirect: 'error', signal });
+        const response = await fetch(url, { redirect: 'error', signal: replies });
         if (!response.ok || !response.body) {
           await response.body?.cancel();
           throw new Error(`Tarball download returned HTTP ${response.status}.`);
@@ -56,46 +64,60 @@ export async function* serveRegistry(
       }
       await writeFrame(stdin, { type: 'end', id });
     } catch (e) {
-      if (!signal.aborted && !stdin.destroyed) {
-        // Classify here, since the bundler sees only the reply's error name
-        await writeFrame(stdin, { ...describeFailure(classifyInstallFailure(e)), id });
+      if (!replies.aborted && !stdin.destroyed) {
+        // Classify here, since the bundler sees only the reply's error name. Ignore a failed write:
+        // the bundler has stopped reading, and its own result decides the build.
+        await writeFrame(stdin, { ...describeFailure(classifyInstallFailure(e)), id }).catch(
+          () => {},
+        );
       }
     }
   }
 
-  for await (const frame of frames) {
-    const { type, id, name, spec } = frame.header;
-    if (type !== 'pkg' && type !== 'tarball') {
-      outputStarted = true;
-      yield frame;
-      continue;
+  try {
+    for await (const frame of frames) {
+      const { type, id, name, spec } = frame.header;
+      if (type !== 'pkg' && type !== 'tarball') {
+        outputStarted = true;
+        yield frame;
+        continue;
+      }
+      if (outputStarted) {
+        throw new Error('The bundler sent a registry request after its build output.');
+      }
+      if (
+        frame.body.length ||
+        typeof name !== 'string' ||
+        !name ||
+        name.length > 214 ||
+        typeof spec !== 'string' ||
+        spec.length > 512 ||
+        typeof id !== 'number' ||
+        !Number.isSafeInteger(id) ||
+        id <= 0
+      ) {
+        throw new Error('The bundler sent an invalid registry request.');
+      }
+      if (++counts[type] > maxRequests) {
+        throw new UnbundleablePackageError(
+          `Installing this package takes more than ${maxRequests.toLocaleString('en-US')} ${
+            type === 'pkg' ? 'package lookups' : 'package downloads'
+          }, the limit for one build.`,
+        );
+      }
+      // Limit concurrent transfers without serializing independent package lookups.
+      if (requests.size >= 16) {
+        await Promise.race(requests);
+      }
+      const task = reply(id, type, name, spec);
+      requests.add(task);
+      task.then(
+        () => requests.delete(task),
+        (e) => stdin.destroy(e),
+      );
     }
-    counts[type]++;
-    if (
-      outputStarted ||
-      counts[type] > 1000 ||
-      frame.body.length ||
-      typeof name !== 'string' ||
-      !name ||
-      name.length > 214 ||
-      typeof spec !== 'string' ||
-      spec.length > 512 ||
-      typeof id !== 'number' ||
-      !Number.isSafeInteger(id) ||
-      id <= 0
-    ) {
-      throw new Error('Invalid registry request or too many requests for one build.');
-    }
-    // Limit concurrent transfers without serializing independent package lookups.
-    if (requests.size >= 16) {
-      await Promise.race(requests);
-    }
-    const task = reply(id, type, name, spec);
-    requests.add(task);
-    task.then(
-      () => requests.delete(task),
-      (e) => stdin.destroy(e),
-    );
+  } finally {
+    finished.abort();
   }
   await Promise.all(requests);
 }

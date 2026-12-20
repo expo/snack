@@ -43,7 +43,7 @@ const client = createRedisClient();
 // draining, so a stopping pod answers the requests it holds, and stays well below its 120-second
 // timeout. snack-sdk's DependencyResolver asks again 5 seconds after each `pending`, so holding
 // each request keeps an old client asking for about 27 minutes, past the Snackager builder's
-// 330-second deadline.
+// 280-second deadline.
 export const answerWithinMs = 50_000;
 
 type BundlePending = {
