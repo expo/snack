@@ -1,7 +1,7 @@
 import mapValues from 'lodash/mapValues';
 
 import { getCoreExternals } from '../bundler/externals';
-import fetchMetadata from '../utils/fetchMetadata';
+import fetchMetadata, { fetchManifest } from '../utils/fetchMetadata';
 import findVersion from '../utils/findVersion';
 import getBundleInfo, { BundleInfo } from '../utils/getBundleInfo';
 import installPackage from '../utils/installPackage';
@@ -31,7 +31,8 @@ export async function bundleAsync(
 
   const meta = await fetchMetadata(qualified, { scope, id });
   const { version, isLatest } = findVersion(qualified, meta, tag);
-  const { pkg, dependencies } = resolveDependencies(meta, version, isLatest, deep);
+  const manifest = await fetchManifest(qualified, version, { scope, id });
+  const { pkg, dependencies } = resolveDependencies(manifest, isLatest, deep);
 
   const installed = await installPackage(pkg);
 

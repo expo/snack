@@ -1,10 +1,8 @@
-import fetch from 'node-fetch';
-
 import config from '../config';
 import { PackageNotFoundError } from '../errors';
 import { RedisClient } from '../external/redis';
 import logger from '../logger';
-import { Metadata } from '../types';
+import { Package, PackageSummary } from '../types';
 
 type Options = {
   scope?: string | null;
@@ -13,93 +11,133 @@ type Options = {
   redisClient?: RedisClient;
 };
 
-const EXPIRATION_SECONDS = 60 * 60;
+// Keep a package's summary for an hour, so new versions and dist-tags appear, and a version's
+// manifest for a week, since npm never changes a published version
+const summarySeconds = 60 * 60;
+const manifestSeconds = 7 * 24 * 60 * 60;
 
+// Answer a package's dist-tags and version numbers. npm has no smaller document that lists them, so
+// a cache miss reads the package's whole install metadata, about 10 MB of JSON for `firebase`, and
+// Redis keeps the summary, about 100 times smaller.
 export default async function fetchMetadata(
   qualified: string,
   { scope, id, bypassCache, redisClient }: Options,
-): Promise<Metadata> {
-  let response;
+): Promise<PackageSummary> {
+  const key = `snackager/registrySummary/${encodedName(scope, id)}`;
+  return cached(redisClient, key, bypassCache, summarySeconds, async () => {
+    const meta = await fetchFromRegistry<{
+      name: string;
+      'dist-tags'?: Record<string, string>;
+      versions?: Record<string, unknown>;
+    }>(
+      { name: qualified },
+      packageUrl(scope, id),
+      'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*',
+    );
+    return {
+      name: meta.name,
+      'dist-tags': meta['dist-tags'] ?? {},
+      versions: Object.keys(meta.versions ?? {}),
+    };
+  });
+}
 
-  const logMetadata = {
-    pkg: {
-      name: qualified,
-    },
-  };
+// Answer one version's manifest, with only the fields Snackager reads, from npm's document for that
+// version: a few KB, where the package's install metadata repeats every version's dependencies
+export async function fetchManifest(
+  qualified: string,
+  version: string,
+  { scope, id, bypassCache, redisClient }: Options,
+): Promise<Package> {
+  const key = `snackager/registryManifest/${encodedName(scope, id)}@${encodeURIComponent(version)}`;
+  return cached(redisClient, key, bypassCache, manifestSeconds, async () => {
+    const manifest = await fetchFromRegistry<Package & Record<string, unknown>>(
+      { name: qualified, version },
+      `${packageUrl(scope, id)}/${encodeURIComponent(version)}`,
+      'application/json',
+    );
+    const { name, dependencies, devDependencies, peerDependencies, optionalDependencies } =
+      manifest;
+    return {
+      name,
+      version: manifest.version,
+      ...(dependencies && { dependencies }),
+      ...(devDependencies && { devDependencies }),
+      ...(peerDependencies && { peerDependencies }),
+      ...(optionalDependencies && { optionalDependencies }),
+    };
+  });
+}
 
-  // TODO: optimize when exact version is specified?
-  try {
-    const redisId = `snackager/registryMetadata/${
-      scope ? `@${encodeURIComponent(`${scope}/`)}` : ''
-    }${encodeURIComponent(id)}`;
+function encodedName(scope: string | null | undefined, id: string): string {
+  return `${scope ? `@${encodeURIComponent(`${scope}/`)}` : ''}${encodeURIComponent(id)}`;
+}
 
-    if (redisClient && !bypassCache) {
-      const cachedResult = await new Promise<string | null>((resolve) =>
-        redisClient.get(redisId, (err, value) => {
-          if (err) {
-            resolve(null);
-          } else {
-            resolve(value);
-          }
-        }),
-      );
+function packageUrl(scope: string | null | undefined, id: string): string {
+  return `${config.registry}/${encodedName(scope, id)}`;
+}
 
-      if (cachedResult) {
-        // Metadata is cached in Redis
-        return JSON.parse(cachedResult);
-      }
+// Answer the value Redis holds for key, or compute it, store it for the given time, and answer it
+async function cached<T>(
+  redisClient: RedisClient | undefined,
+  key: string,
+  bypassCache: boolean | undefined,
+  seconds: number,
+  compute: () => Promise<T>,
+): Promise<T> {
+  if (redisClient && !bypassCache) {
+    const value = await new Promise<string | null>((resolve) =>
+      redisClient.get(key, (e, reply) => resolve(e ? null : reply)),
+    );
+    if (value) {
+      return JSON.parse(value);
     }
+  }
+  const result = await compute();
+  redisClient?.set(key, JSON.stringify(result), 'EX', seconds);
+  return result;
+}
 
-    const url = `${config.registry}/${
-      scope ? `@${encodeURIComponent(`${scope}/`)}` : ''
-    }${encodeURIComponent(id)}`;
-
+// Fetch and parse a JSON document from the registry in one of the fetch slots. A 404 becomes a
+// PackageNotFoundError; any other failure is logged and becomes an error naming what failed.
+async function fetchFromRegistry<T>(
+  pkg: { name: string; version?: string },
+  url: string,
+  accept: string,
+): Promise<T> {
+  const what = pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name;
+  const logMetadata = { pkg };
+  try {
     return await withFetchSlot(async () => {
-      // Fetch the package metadata from the registry
-      logger.info({ ...logMetadata, qualified, url }, `fetching metadata`);
-      response = await fetch(url, {
-        headers: {
-          Accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*',
-        },
-        timeout: 10000,
+      logger.info({ ...logMetadata, url }, `fetching metadata`);
+      const response = await fetch(url, {
+        headers: { Accept: accept },
+        signal: AbortSignal.timeout(10_000),
       });
-
-      if (response.status !== 200) {
-        const error = new Error(response.statusText);
-        if (response.status === 404) {
-          error.name = 'NotFoundError';
-        }
-        throw error;
+      if (response.status === 404) {
+        await response.body?.cancel();
+        throw new PackageNotFoundError(`Package "${what}" not found in the registry`);
       }
-
-      try {
-        const json = await response.json();
-        if (redisClient) {
-          redisClient.set(redisId, JSON.stringify(json), 'EX', EXPIRATION_SECONDS);
-          logger.info(
-            logMetadata,
-            `Added package metadata ${redisId} to redis with ${EXPIRATION_SECONDS}s expiration.`,
-          );
-        }
-
-        return json;
-      } catch (e) {
-        logger.error({ ...logMetadata, qualified, e }, `error in parsing: ${e.toString()}`);
-        throw new Error(`Failed to parse the response for "${qualified}"`);
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`The registry answered HTTP ${response.status} for ${url}`);
       }
+      return (await response.json()) as T;
     });
   } catch (e) {
-    logger.error({ ...logMetadata, qualified, e }, `error in fetching: ${e.toString()}`);
-    if (e.name === 'NotFoundError') {
-      throw new PackageNotFoundError(`Package "${qualified}" not found in the registry`);
+    logger.error({ ...logMetadata, url, e }, `error in fetching: ${String(e)}`);
+    if (e instanceof PackageNotFoundError) {
+      throw e;
     }
-    throw new Error(`Failed to fetch "${qualified}" from the registry`);
+    throw new Error(`Failed to fetch "${what}" from the registry. Try again in a moment.`, {
+      cause: e,
+    });
   }
 }
 
-// Fetch at most this many packages' metadata from the registry at once and queue the rest: parsing a
-// large package's metadata takes tens of MiB, and 39 fetches at once ran a 300 MiB pod out of memory,
-// where 13 fit. Metadata served from Redis takes no slot.
+// Fetch at most this many documents from the registry at once and queue the rest: parsing a large
+// package's install metadata takes tens of MiB, and 39 fetches at once ran a 300 MiB pod out of
+// memory, where 13 fit. Answers from Redis take no slot.
 const maxConcurrentFetches = 8;
 let fetching = 0;
 const waiting: (() => void)[] = [];

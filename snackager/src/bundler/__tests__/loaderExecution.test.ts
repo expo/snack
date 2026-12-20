@@ -194,7 +194,7 @@ it('bundles Expo Router context imports with the configured Babel plugin', async
     'module.exports = require.context(process.env.EXPO_ROUTER_APP_ROOT);',
   );
   const files = await bundleFixturePackage({
-    pkg: { name: 'expo-router', version: '1.0.0', dist: { shasum: '', tarball: '' } },
+    pkg: { name: 'expo-router', version: '1.0.0' },
   });
   expect(files.web['bundle.js'].toString()).toContain('module://app');
 });
@@ -320,7 +320,7 @@ function bundleFixturePackage(
   options: Partial<Parameters<typeof packageBundle>[0]> = {},
 ): ReturnType<typeof packageBundle> {
   return packageBundle({
-    pkg: { name: 'fixture', version: '1.0.0', dist: { shasum: '', tarball: '' } },
+    pkg: { name: 'fixture', version: '1.0.0' },
     cwd: root,
     base: 'https://example.invalid/fixture',
     externalDependencies: {},

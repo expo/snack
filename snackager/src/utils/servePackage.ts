@@ -1,5 +1,5 @@
 import fetchBundle, { answerWithinMs, BundleResponse } from './fetchBundle';
-import fetchMetadata from './fetchMetadata';
+import fetchMetadata, { fetchManifest } from './fetchMetadata';
 import findVersion from './findVersion';
 import type { BundleRequest } from './parseRequest';
 import resolveDependencies from './resolveDependencies';
@@ -34,12 +34,13 @@ export default async function servePackage({
     redisClient,
   });
   const { version, isLatest } = findVersion(qualified, meta, tag);
-  const { pkg, dependencies, hash, latestHash } = resolveDependencies(
-    meta,
-    version,
-    isLatest,
-    deep,
-  );
+  const manifest = await fetchManifest(qualified, version, {
+    scope,
+    id,
+    bypassCache: bypassMetadataCache,
+    redisClient,
+  });
+  const { pkg, dependencies, hash, latestHash } = resolveDependencies(manifest, isLatest, deep);
 
   try {
     const result = await fetchBundle({

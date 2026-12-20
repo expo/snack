@@ -1,20 +1,17 @@
+// One version's manifest, with only the fields Snackager reads
 export type Package = {
   name: string;
   version: string;
-  description?: string;
-  main?: string;
-  peerDependencies?: { [key: string]: string };
-  devDependencies?: { [key: string]: string };
   dependencies?: { [key: string]: string };
-  dist: {
-    shasum: string;
-    tarball: string;
-  };
+  devDependencies?: { [key: string]: string };
+  peerDependencies?: { [key: string]: string };
+  optionalDependencies?: { [key: string]: string };
 };
 
-export type Metadata = {
+// A package's dist-tags and version numbers, from its npm metadata
+export type PackageSummary = {
   name: string;
-  versions: { [key: string]: Package };
+  versions: string[];
   'dist-tags': { [key: string]: string };
 };
 

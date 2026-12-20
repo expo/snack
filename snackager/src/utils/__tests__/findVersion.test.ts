@@ -1,10 +1,10 @@
 import { expect, it } from 'bun:test';
 
 import { PackageNotFoundError } from '../../errors';
-import { Metadata } from '../../types';
+import { PackageSummary } from '../../types';
 import findVersion from '../findVersion';
 
-const metaFixture: Metadata = {
+const metaFixture: PackageSummary = {
   name: '<package>',
   'dist-tags': {
     latest: '1.2.3',
@@ -12,13 +12,7 @@ const metaFixture: Metadata = {
     'doesnt-exists': '3.0.0',
     invalid: 'flutter',
   },
-  versions: {
-    '1.1.0': { name: '<package>', version: '1.1.0', dist: {} as any },
-    '1.2.0': { name: '<package>', version: '1.2.0', dist: {} as any },
-    '1.2.3': { name: '<package>', version: '1.2.3', dist: {} as any },
-    '2.0.0': { name: '<package>', version: '2.0.0', dist: {} as any },
-    '2.0.1': { name: '<package>', version: '2.0.1', dist: {} as any },
-  },
+  versions: ['1.1.0', '1.2.0', '1.2.3', '2.0.0', '2.0.1'],
 };
 
 it('returns latest version for latest tag', () => {
@@ -50,7 +44,7 @@ it('returns prerelease version for wildcard tag', () => {
 });
 
 it('returns latest version for wildcard tag when no versions are defined', () => {
-  const metaCopy = { ...metaFixture, versions: {} };
+  const metaCopy = { ...metaFixture, versions: [] };
   expect(findVersion(metaCopy.name, metaCopy, '*')).toMatchObject({
     version: metaFixture['dist-tags'].latest,
     isLatest: true,
