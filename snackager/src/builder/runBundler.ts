@@ -16,7 +16,25 @@ export const sandbox = '/usr/local/gcp/bin/sandbox';
 const bundler = path.join(__dirname, 'snackager-bundler');
 const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 
+// Leave time for cleanup before the API's 300-second response header timeout
+const buildLimitSeconds = 280;
+
 export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Artifact[]> {
+  const deadline = AbortSignal.timeout(buildLimitSeconds * 1000);
+  try {
+    return await runSandbox(job, AbortSignal.any([signal, deadline]));
+  } catch (e) {
+    if (deadline.aborted && e === deadline.reason) {
+      throw new UnbundleablePackageError(
+        `Bundling took longer than the builder's ${buildLimitSeconds}-second limit`,
+        { retryable: true },
+      );
+    }
+    throw e;
+  }
+}
+
+async function runSandbox(job: BuildJob, signal: AbortSignal): Promise<Artifact[]> {
   // Ignore the job's value, so only the supervisor's NOXCTURNAL_PACKAGES chooses the transformer
   const noxcturnal = job.versioned && noxcturnalPackages.has(job.pkg.name);
   const input = Buffer.from(JSON.stringify({ ...job, noxcturnal }));
@@ -25,11 +43,7 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
   }
   const name = 'job-' + randomUUID();
   const controller = new AbortController();
-  // Answer before the Snackager API stops waiting: its fetch gives up on response headers after 300
-  // seconds on Node (undici's default headersTimeout) and on Bun, and Cloud Run ends the request
-  // after 360
-  const deadline = AbortSignal.timeout(280_000);
-  const cancelled = AbortSignal.any([controller.signal, deadline, signal]);
+  const cancelled = AbortSignal.any([controller.signal, signal]);
   // Read the count before the abort check: no await may come between the check and the listener
   const oomKills = await countOomKills();
   cancelled.throwIfAborted();
