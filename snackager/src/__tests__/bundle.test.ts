@@ -1,12 +1,14 @@
 import { expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 
-import { PackageNotFoundError, UnbundleablePackageError } from '../errors';
+import { CachedBuildError, PackageNotFoundError, UnbundleablePackageError } from '../errors';
 
 const servePackage = mock();
 const captureException = mock();
 mock.module('../utils/servePackage', () => ({ default: servePackage }));
-mock.module('../config', () => ({ default: { sentry: { dsn: 'https://example.com' } } }));
+mock.module('../config', () => ({
+  default: { sentry: { dsn: 'https://example.com', environment: 'staging' } },
+}));
 mock.module('raven', () => ({ default: { captureException } }));
 
 const { default: bundle }: typeof import('../bundle') = require('../bundle');
@@ -39,8 +41,23 @@ it('reports unexpected errors to Sentry and returns 500', async () => {
   const response = await requestWithFailure(failure);
   expect(response.status).toHaveBeenCalledWith(500);
   expect(response.end).toHaveBeenCalledWith(failure.message);
-  expect(captureException).toHaveBeenCalledWith(failure);
+  expect(captureException).toHaveBeenCalledWith(
+    failure,
+    expect.objectContaining({
+      transaction: 'staging: serving fixture@1.0.0 for ios',
+      tags: { action: 'serve', package: 'fixture@1.0.0', platforms: 'ios' },
+      extra: { url: '/bundle/fixture@1.0.0?platforms=ios' },
+    }),
+  );
   expect(response.setHeader).not.toHaveBeenCalled();
+});
+
+it('answers a replayed build failure with 500 without reporting it again', async () => {
+  const failure = new CachedBuildError('EPIPE: broken pipe, write');
+  const response = await requestWithFailure(failure);
+  expect(response.status).toHaveBeenCalledWith(500);
+  expect(response.end).toHaveBeenCalledWith(failure.message);
+  expect(captureException).not.toHaveBeenCalled();
 });
 
 it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds', async () => {

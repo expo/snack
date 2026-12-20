@@ -1,14 +1,14 @@
 import { Request, Response } from 'express';
 import querystring from 'querystring';
-import raven from 'raven';
 
-import config from './config';
 import {
+  CachedBuildError,
   PackageNotFoundError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from './errors';
 import parseRequest, { BundleRequest } from './utils/parseRequest';
+import reportError from './utils/reportError';
 import servePackage from './utils/servePackage';
 
 // Let browsers and Cloudflare reuse a resolved answer for 10 seconds, which absorbs bursts of the
@@ -48,8 +48,14 @@ export default async function bundle(req: Request, res: Response): Promise<void>
       res.status(422);
       res.end(e.message);
     } else {
-      if (config.sentry) {
-        raven.captureException(e);
+      // Skip a replayed build failure, which the request that ran the build reported
+      if (!(e instanceof CachedBuildError)) {
+        reportError(e, {
+          action: 'serve',
+          package: `${request.qualified}${request.deep ? `/${request.deep}` : ''}@${request.tag}`,
+          platforms: request.platforms,
+          extra: { url: req.url },
+        });
       }
       res.status(500);
       res.end(e.message);

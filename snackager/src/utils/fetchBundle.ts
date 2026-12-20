@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import raven from 'raven';
 import { UnsupportedSpecifierError } from 'smolpm';
 
 import { buildPackage } from './buildClient';
@@ -13,6 +12,7 @@ import {
 } from './buildStatus';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
+import reportError from './reportError';
 import { waitAtMost } from './waitAtMost';
 import getCachePrefix from '../cache-busting';
 import config from '../config';
@@ -209,8 +209,13 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
         failure instanceof UnsupportedVersionPackageError;
       const log = isClientError ? logger.warn.bind(logger) : logger.error.bind(logger);
       log({ ...logMetadata, error: e }, `unable to bundle, caching error: ${failure.message}`);
-      if (config.sentry && !isClientError) {
-        raven.captureException(e);
+      if (!isClientError) {
+        reportError(e, {
+          action: 'build',
+          package: `${fullName}@${version}`,
+          platforms: unavailable,
+          extra: { handle, redisId: buildStatusRedisId, sdkVersion },
+        });
       }
     } finally {
       // Report a build as "other-error" when Redis fails, since requests for the package can then

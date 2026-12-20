@@ -160,8 +160,9 @@ describeWithRedis('build status in Redis', () => {
       expect(initialTtl).toBeGreaterThan(seconds - 5);
       expect(initialTtl).toBeLessThanOrEqual(seconds);
       await promisify(client.expire).call(client, build!.failureKey, 60);
+      // Redis replays a failure other than a package error as one that was already reported
       await expect(startBuild(client, request)).rejects.toMatchObject({
-        name: error.name,
+        name: error.name === 'Error' ? 'CachedBuildError' : error.name,
         message: error.message,
       });
       const remainingTtl = await ttl(build!.failureKey);
