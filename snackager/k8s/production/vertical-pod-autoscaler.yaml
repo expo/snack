@@ -14,6 +14,8 @@ spec:
     - containerName: snackager
       minAllowed:
         cpu: 150m
+      # Since every build runs on the Snackager builder, a pod uses about 60 MiB. 300 MiB holds 13
+      # fresh npm metadata fetches of the largest packages at once; 39 at once ran out of memory.
       maxAllowed:
         cpu: 400m
-        memory: 15Gi
+        memory: 300Mi

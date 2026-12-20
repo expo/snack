@@ -1,0 +1,11 @@
+# Take down at most one Snackager API pod at a time for evictions, such as the vertical pod
+# autoscaler resizing pods or a node drain, so the others keep serving and finish their held requests
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: snackager
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: snackager
