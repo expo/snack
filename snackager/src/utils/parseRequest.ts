@@ -1,4 +1,4 @@
-import querystring from 'querystring';
+import querystring from 'node:querystring';
 import validate from 'validate-npm-package-name';
 
 import { getCoreExternals } from '../bundler/externals';

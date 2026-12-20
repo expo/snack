@@ -1,38 +1,40 @@
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import json5 from 'json5';
 
 import config from '../config';
-import { s3, S3 } from '../external/aws';
+import { s3 } from '../external/aws';
 import logger from '../logger';
 import { GitSnackObj } from '../types';
 
 export async function getCachedObj(filename: string): Promise<GitSnackObj | undefined> {
-  let s3Response: S3.GetObjectOutput;
+  let body: string | undefined;
   try {
-    s3Response = await s3
-      .getObject({
+    const response = await s3.send(
+      new GetObjectCommand({
         Bucket: config.s3.imports_bucket,
         Key: filename,
-      })
-      .promise();
+      }),
+    );
+    body = await response.Body?.transformToString();
   } catch {
     return;
   }
-  if (!s3Response.Body) {
+  if (body === undefined) {
     return undefined;
   }
-  return json5.parse(s3Response.Body.toString());
+  return json5.parse(body);
 }
 
 export async function cacheObj(snackObj: GitSnackObj, filename: string): Promise<void> {
   try {
-    await s3
-      .upload({
+    await s3.send(
+      new PutObjectCommand({
         Bucket: config.s3.imports_bucket,
         Key: filename,
         Body: json5.stringify(snackObj),
         CacheControl: 'private, no-store',
-      })
-      .promise();
+      }),
+    );
   } catch (e) {
     logger.error({ e, filename, bucket: config.s3.imports_bucket }, 'unable to upload file to s3');
     throw new Error('CacheObj failure: ' + e.message);
@@ -41,12 +43,12 @@ export async function cacheObj(snackObj: GitSnackObj, filename: string): Promise
 
 export async function removeFromCache(filename: string): Promise<void> {
   try {
-    await s3
-      .deleteObject({
+    await s3.send(
+      new DeleteObjectCommand({
         Bucket: config.s3.imports_bucket,
         Key: filename,
-      })
-      .promise();
+      }),
+    );
   } catch {
     // Ignore error
   }

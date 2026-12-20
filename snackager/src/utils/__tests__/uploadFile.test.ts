@@ -2,7 +2,7 @@ import { beforeEach, expect, it, mock } from 'bun:test';
 import { gunzipSync } from 'node:zlib';
 
 import { encodeArtifact } from '../../builder/artifacts';
-import { s3 } from '../../external/__mocks__/aws';
+import { s3, sent } from '../../external/__mocks__/aws';
 
 mock.module('../../config', () => ({ default: { s3: { bucket: 'bucket' } } }));
 const { default: uploadFile }: typeof import('../uploadFile') = require('../uploadFile');
@@ -10,28 +10,29 @@ const { default: uploadFile }: typeof import('../uploadFile') = require('../uplo
 const testBody = Buffer.from('content');
 
 beforeEach(() => {
-  s3.upload.mockReturnValue({ promise: mock().mockResolvedValue({}) });
+  s3.send.mockResolvedValue({});
 });
 
 it('uploads new file to s3', async () => {
-  s3.upload.mockReturnValue({
-    promise: async () => ({
-      ETag: '"6805f2cfc46c0f04559748bb039d69ae"',
-      VersionId: 'tpf3zF08nBplQK1XLOefGskR7mGDwcDk',
-    }),
+  s3.send.mockResolvedValue({
+    ETag: '"6805f2cfc46c0f04559748bb039d69ae"',
+    VersionId: 'tpf3zF08nBplQK1XLOefGskR7mGDwcDk',
   });
   expect(await uploadFile('my-file', testBody)).toMatchObject({
     ETag: '"6805f2cfc46c0f04559748bb039d69ae"',
     VersionId: 'tpf3zF08nBplQK1XLOefGskR7mGDwcDk',
   });
-  expect(s3.upload).toHaveBeenCalledWith(
-    expect.objectContaining({
-      ACL: 'public-read',
-      Body: testBody,
-      Bucket: 'bucket',
-      Key: 'my-file',
-    }),
-  );
+  expect(sent()).toEqual([
+    {
+      command: 'PutObjectCommand',
+      input: expect.objectContaining({
+        ACL: 'public-read',
+        Body: testBody,
+        Bucket: 'bucket',
+        Key: 'my-file',
+      }),
+    },
+  ]);
 });
 
 it.each(['bundle.js', '1.bundle.js', 'bundle.js.map'])(
@@ -45,7 +46,7 @@ it.each(['bundle.js', '1.bundle.js', 'bundle.js.map'])(
     );
     await uploadFile(key, body, encoding);
 
-    const [upload] = s3.upload.mock.calls[0];
+    const [{ input: upload }] = sent();
     expect(upload).toMatchObject({
       Bucket: 'bucket',
       Key: key,
@@ -70,16 +71,12 @@ it.each([
     true,
   );
   await uploadFile(`fixture@1.0.0-web/${file}`, result.body, result.encoding);
-  const [upload] = s3.upload.mock.calls[0];
+  const [{ input: upload }] = sent();
   expect(upload.Body).toBe(body);
   expect(upload).not.toHaveProperty('ContentEncoding');
 });
 
 it('propagates an upload failure', async () => {
-  s3.upload.mockReturnValue({
-    promise: async () => {
-      throw new Error();
-    },
-  });
+  s3.send.mockRejectedValue(new Error());
   await expect(uploadFile('my-file', testBody)).rejects.toThrow();
 });

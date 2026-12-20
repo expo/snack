@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import querystring from 'querystring';
+import querystring from 'node:querystring';
 
 import {
   CachedBuildError,

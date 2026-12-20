@@ -1,6 +1,6 @@
 import { describe, expect, it, mock } from 'bun:test';
 
-import { s3 } from '../../external/__mocks__/aws';
+import { s3, sent } from '../../external/__mocks__/aws';
 import { GitSnackObj } from '../../types';
 
 mock.module('../../config', () => ({ default: { s3: { imports_bucket: 'imports' } } }));
@@ -19,77 +19,55 @@ const testSnackObject: GitSnackObj = {
 
 describe('cacheObj', () => {
   it('stores imports privately without browser caching', async () => {
-    s3.upload.mockReturnValue({
-      promise: async () => ({
-        Body: JSON.stringify(testSnackObject),
-      }),
-    });
+    s3.send.mockResolvedValue({});
     expect(await cacheObj(testSnackObject, 'my-file')).toBeUndefined();
-    expect(s3.upload).toHaveBeenCalledWith(
-      expect.objectContaining({
-        CacheControl: 'private, no-store',
-        Body: expect.any(String),
-        Bucket: 'imports',
-        Key: 'my-file',
-      }),
-    );
-    expect(s3.upload.mock.calls[0][0]).not.toHaveProperty('ACL');
+    expect(sent()).toEqual([
+      {
+        command: 'PutObjectCommand',
+        input: {
+          CacheControl: 'private, no-store',
+          Body: expect.any(String),
+          Bucket: 'imports',
+          Key: 'my-file',
+        },
+      },
+    ]);
   });
 
   it('throws on error', async () => {
-    s3.upload.mockReturnValue({
-      promise: async () => {
-        throw new Error('test');
-      },
-    });
+    s3.send.mockRejectedValue(new Error('test'));
     await expect(cacheObj(testSnackObject, 'my-file')).rejects.toThrow('CacheObj failure: test');
   });
 });
 
 describe('getCachedObj', () => {
   it('retrieves cached file from s3', async () => {
-    s3.getObject.mockReturnValue({
-      promise: async () => ({
-        Body: JSON.stringify({ file: { name: 'cached' } }),
-      }),
+    s3.send.mockResolvedValue({
+      Body: { transformToString: async () => JSON.stringify({ file: { name: 'cached' } }) },
     });
     expect(await getCachedObj('my-file')).toHaveProperty('file.name', 'cached');
-    expect(s3.getObject).toHaveBeenCalledWith({
-      Bucket: 'imports',
-      Key: 'my-file',
-    });
+    expect(sent()).toEqual([
+      { command: 'GetObjectCommand', input: { Bucket: 'imports', Key: 'my-file' } },
+    ]);
   });
 
   it('doesnt throw on error', async () => {
-    s3.getObject.mockReturnValue({
-      promise: async () => {
-        throw new Error();
-      },
-    });
+    s3.send.mockRejectedValue(new Error());
     expect(await getCachedObj('my-file')).toBeUndefined();
   });
 });
 
 describe('removeFromCache', () => {
   it('removes cached file from s3', async () => {
-    s3.deleteObject.mockReturnValue({
-      promise: async () => '',
-    });
+    s3.send.mockResolvedValue({});
     expect(await removeFromCache('my-file')).toBeUndefined();
-    expect(s3.deleteObject).toHaveBeenCalledWith(
-      expect.objectContaining({
-        Bucket: 'imports',
-        Key: 'my-file',
-      }),
-    );
+    expect(sent()).toEqual([
+      { command: 'DeleteObjectCommand', input: { Bucket: 'imports', Key: 'my-file' } },
+    ]);
   });
 
   it('doesnt throw on error', async () => {
-    s3.deleteObject.mockReturnValue({
-      promise: async () => {
-        throw new Error();
-      },
-    });
+    s3.send.mockRejectedValue(new Error());
     expect(await removeFromCache('my-file')).toBeUndefined();
   });
 });

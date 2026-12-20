@@ -33,7 +33,9 @@ The build status tests use a disposable Redis instance on localhost. To include 
 New Git import cache objects use [S3's private default](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
 and disable HTTP caching. From `snackager`, run `node scripts/privatizeGitImportCache.js BUCKET`
 to preview resetting every object's ACL to private, including historical versions. Replace `BUCKET`
-with the value of `IMPORTS_S3_BUCKET`. Add `--apply` to make the changes.
+with the value of `IMPORTS_S3_BUCKET`. Set `S3_REGION` to the bucket's region to avoid a redirect
+on each request. Otherwise the script starts in `AWS_REGION` or defaults to `us-east-1`.
+Add `--apply` to make the changes.
 Use AWS credentials with `s3:ListBucketVersions` and `s3:PutObjectVersionAcl` permissions. Bucket policies
 and CDN access must also deny anonymous reads. Previously downloaded copies and saved Snacks remain
 available.

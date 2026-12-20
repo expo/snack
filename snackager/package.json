@@ -16,6 +16,7 @@
     "coverage": "bun --no-env-file scripts/branch-coverage.ts --run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@babel/core": "^7.23.6",
     "@babel/generator": "^7.23.6",
     "@babel/plugin-transform-export-namespace-from": "7.23.4",
@@ -25,7 +26,6 @@
     "@babel/runtime": "^7.23.6",
     "@expo/spawn-async": "^1.7.2",
     "@react-native/babel-preset": "^0.73.19",
-    "aws-sdk": "^2.487.0",
     "babel-loader": "^8.2.5",
     "babel-plugin-syntax-hermes-parser": "^0.37.0",
     "bunyan": "^1.8.12",
@@ -42,10 +42,8 @@
     "lodash": "^4.17.11",
     "md5": "^2.2.1",
     "memory-fs": "^0.5.0",
-    "node-fetch": "^2.6.0",
     "noxcturnal": "0.2.2",
     "picomatch": "^4.0.1",
-    "querystring": "^0.2.0",
     "raven": "^2.6.4",
     "react-native-reanimated": "~3.6.0",
     "redis": "^3.0.2",
@@ -55,7 +53,6 @@
     "snack-content": "~3.10.0",
     "snack-require-context": "*",
     "snack-sdk": "~7.4.0",
-    "source-map-support": "^0.4.15",
     "validate-npm-package-name": "^3.0.0",
     "webpack": "^5.40.0"
   },
@@ -74,7 +71,6 @@
     "@types/lodash": "^4.14.164",
     "@types/memory-fs": "^0.3.2",
     "@types/node": "^22.10.0",
-    "@types/node-fetch": "^2.5.7",
     "@types/raven": "^2.5.3",
     "@types/redis": "^2.8.28",
     "@types/semver": "^7.3.4",
