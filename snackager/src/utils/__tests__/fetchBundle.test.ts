@@ -55,7 +55,14 @@ const client = {
   },
 };
 mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
-const { default: fetchBundle }: typeof import('../fetchBundle') = require('../fetchBundle');
+const {
+  default: fetchBundle,
+  confirmedMarkers,
+}: typeof import('../fetchBundle') = require('../fetchBundle');
+
+beforeEach(() => {
+  confirmedMarkers.clear();
+});
 
 const name = 'fixture';
 const version = '1.0.0';
@@ -290,6 +297,27 @@ describe('the S3 check for a built package', () => {
       expect(buildPackage).not.toHaveBeenCalled();
     },
   );
+
+  it('asks S3 only once for a marker it has found', async () => {
+    fetch.mockImplementation(answer(200));
+    const answers = [await fetchBundle(options()), await fetchBundle(options())];
+
+    expect(answers).toEqual([expect.objectContaining({ name }), expect.objectContaining({ name })]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('asks S3 again for a marker it has not found', async () => {
+    fetch.mockImplementationOnce(answer(403)).mockImplementationOnce(answer(200));
+    buildPackage.mockImplementation(async () => []);
+    publishBundle.mockImplementation(async () => {});
+    resetRedis();
+    await fetchBundle(options());
+    resetRedis();
+
+    expect(await fetchBundle(options())).toMatchObject({ name });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 
   it('treats a 403 as a platform that is not built yet, reading the body to free the connection', async () => {
     const missing = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
