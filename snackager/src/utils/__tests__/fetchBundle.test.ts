@@ -8,8 +8,10 @@ import logger from '../../logger';
 
 const buildPackage = mock();
 const publishBundle = mock();
+const reportError = mock();
 mock.module('../buildClient', () => ({ buildPackage }));
 mock.module('../publishBundle', () => ({ publishBundle }));
+mock.module('../reportError', () => ({ default: reportError }));
 
 // The time performance.now() reports. The build, its upload and the Redis write of its result each
 // advance it, so a build's duration is exact.
@@ -121,6 +123,24 @@ describe('the log line that ends a build', () => {
     expect(completions(info)).toEqual([
       { outcome: example.outcome, durationMs: example.durationMs },
     ]);
+  });
+
+  it('reports an unexpected build failure to Sentry with the package and its platforms', async () => {
+    const failure = new Error('EPIPE: broken pipe, write');
+    buildPackage.mockImplementation(build(failure));
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(reportError).toHaveBeenCalledWith(failure, {
+      action: 'build',
+      package: 'fixture@1.0.0',
+      platforms: ['ios'],
+      extra: expect.objectContaining({ handle: 'fixture@1.0.0' }),
+    });
+  });
+
+  it('leaves a package error out of Sentry', async () => {
+    buildPackage.mockImplementation(build(new UnbundleablePackageError('Cannot resolve entry')));
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it('reports a built package as "other-error" when Redis fails to record it', async () => {

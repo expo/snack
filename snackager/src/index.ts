@@ -23,7 +23,12 @@ console.warn = (...args): void => {
 };
 
 if (config.sentry) {
-  raven.config(config.sentry.dsn).install();
+  raven
+    .config(config.sentry.dsn, {
+      environment: config.sentry.environment,
+      release: process.env.APP_VERSION,
+    })
+    .install();
 }
 
 createApp().start();

@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 
-import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
+import {
+  CachedBuildError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../errors';
 import type { RedisClient } from '../external/redis';
 
 const pendingSeconds = 30 * 60;
@@ -142,7 +146,7 @@ function cachedError(name: string, message: string): Error {
     case 'UnsupportedVersionPackageError':
       return new UnsupportedVersionPackageError(message);
     default:
-      return new Error(message);
+      return new CachedBuildError(message);
   }
 }
 

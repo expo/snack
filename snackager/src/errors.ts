@@ -22,3 +22,11 @@ export class UnsupportedVersionPackageError extends Error {
     this.prototype.name = 'UnsupportedVersionPackageError';
   }
 }
+
+// A build failure that Redis recorded and replays to later requests. The request that ran the build
+// reported it.
+export class CachedBuildError extends Error {
+  static {
+    this.prototype.name = 'CachedBuildError';
+  }
+}
