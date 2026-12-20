@@ -5,29 +5,36 @@ import createApp from './app';
 import config from './config';
 import logger, { setLogFormat } from './logger';
 
-if (process.env.NODE_ENV === 'development') {
-  setLogFormat('bunyan');
+export function start(): void {
+  if (process.env.NODE_ENV === 'development') {
+    setLogFormat('bunyan');
+  }
+
+  console.log = (...args): void => {
+    logger.info(nodeUtil.format('', ...args));
+  };
+
+  console.error = (...args): void => {
+    logger.error(nodeUtil.format('', ...args));
+  };
+
+  console.warn = (...args): void => {
+    logger.warn(nodeUtil.format('', ...args));
+  };
+
+  if (config.sentry) {
+    raven
+      .config(config.sentry.dsn, {
+        environment: config.sentry.environment,
+        release: process.env.APP_VERSION,
+      })
+      .install();
+  }
+
+  createApp().start();
 }
 
-console.log = (...args): void => {
-  logger.info(nodeUtil.format('', ...args));
-};
-
-console.error = (...args): void => {
-  logger.error(nodeUtil.format('', ...args));
-};
-
-console.warn = (...args): void => {
-  logger.warn(nodeUtil.format('', ...args));
-};
-
-if (config.sentry) {
-  raven
-    .config(config.sentry.dsn, {
-      environment: config.sentry.environment,
-      release: process.env.APP_VERSION,
-    })
-    .install();
+// Both Bun's TypeScript entry and the compiled CommonJS entry support this check
+if (require.main === module) {
+  start();
 }
-
-createApp().start();

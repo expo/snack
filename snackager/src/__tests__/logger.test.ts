@@ -145,3 +145,64 @@ describe('errors in JSON log records', () => {
     });
   });
 });
+
+describe('where records go', () => {
+  let stdout: string[];
+  let stderr: string[];
+
+  beforeEach(() => {
+    process.env = { ...process.env };
+    delete process.env.SNACKAGER_BUNDLER;
+    setLogFormat('text');
+    stdout = [];
+    stderr = [];
+    for (const [stream, written] of [
+      [process.stdout, stdout],
+      [process.stderr, stderr],
+    ] as const) {
+      spyOn(stream, 'write').mockImplementation((chunk) => {
+        written.push(String(chunk));
+        return true;
+      });
+    }
+  });
+
+  afterEach(() => {
+    setLogLevel(bunyan.WARN);
+  });
+
+  it('writes every record by default, information to stdout and problems to stderr', () => {
+    setLogLevel(bunyan.WARN);
+    logger.info('Skipped');
+    setLogLevel();
+    logger.info('Ready');
+    logger.warn('Retrying');
+    expect(stdout).toEqual(['INFO: Ready\n']);
+    expect(stderr).toEqual(['WARN: Retrying\n']);
+  });
+
+  it('writes everything to stderr in the sandboxed bundler, whose stdout carries its frames', () => {
+    setLogLevel();
+    process.env = { ...process.env, SNACKAGER_BUNDLER: '1' };
+    logger.info('Installing');
+    expect(stdout).toEqual([]);
+    expect(stderr).toEqual(['INFO: Installing\n']);
+  });
+
+  it('describes a finished request and writes one that failed as an error', () => {
+    setLogLevel();
+    const request = (statusCode: number): object => ({
+      req: { method: 'GET', url: '/bundle/fixture' },
+      res: { statusCode },
+      duration: 12.4,
+    });
+    logger.info(request(200), 'request finish');
+    logger.info(request(404), 'request finish');
+    logger.warn(request(503), 'request finish');
+    expect(stdout).toEqual(['INFO: --> GET /bundle/fixture 200 12ms\n']);
+    expect(stderr).toEqual([
+      'ERROR: --> GET /bundle/fixture 404 12ms\n',
+      'WARN: --> GET /bundle/fixture 503 12ms\n',
+    ]);
+  });
+});

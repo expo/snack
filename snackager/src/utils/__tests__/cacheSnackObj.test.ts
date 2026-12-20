@@ -55,6 +55,11 @@ describe('getCachedObj', () => {
     s3.send.mockRejectedValue(new Error());
     expect(await getCachedObj('my-file')).toBeUndefined();
   });
+
+  it('answers nothing for an object without a body', async () => {
+    s3.send.mockResolvedValue({});
+    expect(await getCachedObj('my-file')).toBeUndefined();
+  });
 });
 
 describe('removeFromCache', () => {

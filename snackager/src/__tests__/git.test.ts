@@ -79,3 +79,68 @@ it.each([
     );
   },
 );
+
+describe('the Snack an import saves', () => {
+  const repo = 'https://github.com/expo/snack.git';
+
+  function importRepository(
+    options: Parameters<typeof importAsync>[0],
+    dependencies: Record<string, string> = {},
+  ): Promise<string> {
+    getGitSnackObj.mockResolvedValueOnce({
+      files: {},
+      dependencies,
+      sdkVersion: '50.0.0',
+      date: 'Wed Jan 1 12:00:00 2020 +0000',
+    });
+    Snack.mockImplementation(() => ({ saveAsync: async () => ({ id: 'test-snack' }) }));
+    return importAsync(options);
+  }
+
+  it.each([
+    { options: { repo }, subpath: undefined, name: 'github.com/expo/snack' },
+    {
+      options: { repo, subpath: '/', branch: 'main' },
+      subpath: '/',
+      name: 'github.com/expo/snack',
+    },
+    {
+      options: { repo, subpath: '//apps/demo/', branch: 'master' },
+      subpath: 'apps/demo',
+      name: 'github.com/expo/snack:apps/demo',
+    },
+    {
+      options: { repo, branch: 'feature/login' },
+      subpath: undefined,
+      name: 'github.com/expo/snack@feature/login',
+    },
+    { options: { repo: '/srv/repositories/demo' }, subpath: undefined, name: 'demo' },
+  ])('names it $name and dates it by the commit', async ({ options, subpath, name }) => {
+    expect(await importRepository(options)).toBe('test-snack');
+    expect(getGitSnackObj).toHaveBeenLastCalledWith(
+      options.repo,
+      subpath,
+      options.branch,
+      undefined,
+      undefined,
+    );
+    expect(Snack).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name, description: `${name} @ Jan 1, 2020` }),
+    );
+  });
+
+  it("leaves out the SDK's core modules, which every Snack has", async () => {
+    await importRepository(
+      { repo },
+      { react: '18.2.0', 'expo-constants': '~15.4.0', lodash: '^4.17.21' },
+    );
+    expect(Snack).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        dependencies: {
+          'expo-constants': { version: '~15.4.0' },
+          lodash: { version: '^4.17.21' },
+        },
+      }),
+    );
+  });
+});

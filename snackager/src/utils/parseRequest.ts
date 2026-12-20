@@ -40,10 +40,6 @@ export default function parseRequest(url: string): BundleRequest {
   const tag = match[4] || 'latest'; // matches version number in `package@^3.4.0`
   const qs = match[5]; // matches the query string
 
-  if (!id) {
-    throw new Error('Failed to determine the module name');
-  }
-
   if (deep && (deep.split(/[\\/]/).includes('..') || deep.includes('\\'))) {
     throw new Error('Package subpaths must remain inside the package directory.');
   }
@@ -76,7 +72,7 @@ export default function parseRequest(url: string): BundleRequest {
     throw new Error('Supported platforms are ios, android, and web.');
   }
 
-  const sdkVersion = Array.isArray(query?.sdkVersion) ? query?.sdkVersion[0] : query?.sdkVersion;
+  const sdkVersion = query?.sdkVersion;
   return {
     qualified,
     scope,
@@ -90,6 +86,6 @@ export default function parseRequest(url: string): BundleRequest {
     ),
     bypassMetadataCache: Boolean(query?.bypassCache === 'true'),
     versionSnackager: Boolean(query?.version_snackager === 'true'),
-    sdkVersion,
+    sdkVersion: Array.isArray(sdkVersion) ? sdkVersion[0] : sdkVersion,
   };
 }
