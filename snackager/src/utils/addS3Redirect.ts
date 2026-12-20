@@ -1,18 +1,21 @@
+import { PutObjectCommand, type PutObjectCommandOutput } from '@aws-sdk/client-s3';
+
 import config from '../config';
-import { s3, S3 } from '../external/aws';
+import { s3 } from '../external/aws';
 
 export default async function addS3Redirect(
   key: string,
   destination: string,
-): Promise<S3.PutObjectOutput> {
-  return s3
-    .putObject({
+): Promise<PutObjectCommandOutput> {
+  return s3.send(
+    new PutObjectCommand({
       Bucket: config.s3.bucket,
       Key: key,
-      Body: '',
+      // Give the SDK a measurable body so it sets Content-Length to zero
+      Body: Buffer.alloc(0),
       ACL: 'public-read',
       CacheControl: 'no-cache',
       WebsiteRedirectLocation: '/' + destination,
-    })
-    .promise();
+    }),
+  );
 }

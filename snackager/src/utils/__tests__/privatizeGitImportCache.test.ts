@@ -1,35 +1,36 @@
+import { ListObjectVersionsCommand, PutObjectAclCommand } from '@aws-sdk/client-s3';
 import { expect, it, mock } from 'bun:test';
-
-mock.module('aws-sdk', () => ({ S3: mock() }));
 
 const { privatizeGitImportCache } = require('../../../scripts/privatizeGitImportCache');
 
-function createClient() {
-  return {
-    listObjectVersions: mock()
-      .mockReturnValueOnce({
-        promise: async () => ({
-          Versions: [{ Key: 'legacy-import', VersionId: 'old' }],
-          IsTruncated: true,
-          NextKeyMarker: 'legacy-import',
-          NextVersionIdMarker: 'old',
-        }),
-      })
-      .mockReturnValueOnce({
-        promise: async () => ({
-          Versions: [
-            { Key: 'legacy-import', VersionId: 'current' },
-            { Key: 'git-v2:import', VersionId: 'null' },
-          ],
-          IsTruncated: false,
-        }),
-      }),
-    putObjectAcl: mock((_options: object) => ({ promise: async () => ({}) })),
-  };
+class MockS3Client {
+  readonly listObjectVersions = mock()
+    .mockResolvedValueOnce({
+      Versions: [{ Key: 'legacy-import', VersionId: 'old' }],
+      IsTruncated: true,
+      NextKeyMarker: 'legacy-import',
+      NextVersionIdMarker: 'old',
+    })
+    .mockResolvedValueOnce({
+      Versions: [
+        { Key: 'legacy-import', VersionId: 'current' },
+        { Key: 'git-v2:import', VersionId: 'null' },
+      ],
+      IsTruncated: false,
+    });
+  readonly putObjectAcl = mock((_input: object): Promise<void> => Promise.resolve());
+
+  send(command: ListObjectVersionsCommand | PutObjectAclCommand): Promise<unknown> {
+    if (command instanceof ListObjectVersionsCommand) {
+      return this.listObjectVersions(command.input);
+    }
+    expect(command).toBeInstanceOf(PutObjectAclCommand);
+    return this.putObjectAcl(command.input);
+  }
 }
 
 it.each([false, true])('paginates import ACL changes with apply=%p', async (apply) => {
-  const client = createClient();
+  const client = new MockS3Client();
   expect(await privatizeGitImportCache(client, 'imports', apply, mock())).toBe(3);
   expect(client.listObjectVersions).toHaveBeenLastCalledWith({
     Bucket: 'imports',
@@ -48,12 +49,8 @@ it.each([false, true])('paginates import ACL changes with apply=%p', async (appl
 });
 
 it('stops when an ACL change fails', async () => {
-  const client = createClient();
-  client.putObjectAcl.mockReturnValueOnce({
-    promise: async () => {
-      throw new Error('Access denied');
-    },
-  });
+  const client = new MockS3Client();
+  client.putObjectAcl.mockRejectedValueOnce(new Error('Access denied'));
   await expect(privatizeGitImportCache(client, 'imports', true, mock())).rejects.toThrow(
     'Access denied',
   );
@@ -61,20 +58,16 @@ it('stops when an ACL change fails', async () => {
 });
 
 it('continues past pages containing only delete markers', async () => {
-  const client = createClient();
+  const client = new MockS3Client();
   client.listObjectVersions
     .mockReset()
-    .mockReturnValueOnce({
-      promise: async () => ({
-        DeleteMarkers: [{ Key: 'removed-import', VersionId: 'deleted' }],
-        IsTruncated: true,
-        NextKeyMarker: 'removed-import',
-        NextVersionIdMarker: 'deleted',
-      }),
+    .mockResolvedValueOnce({
+      DeleteMarkers: [{ Key: 'removed-import', VersionId: 'deleted' }],
+      IsTruncated: true,
+      NextKeyMarker: 'removed-import',
+      NextVersionIdMarker: 'deleted',
     })
-    .mockReturnValueOnce({
-      promise: async () => ({ Versions: [{ Key: 'legacy-import', VersionId: 'old' }] }),
-    });
+    .mockResolvedValueOnce({ Versions: [{ Key: 'legacy-import', VersionId: 'old' }] });
   expect(await privatizeGitImportCache(client, 'imports', true, mock())).toBe(1);
   expect(client.putObjectAcl).toHaveBeenCalledTimes(1);
   expect(client.putObjectAcl).toHaveBeenCalledWith({

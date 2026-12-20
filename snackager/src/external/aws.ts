@@ -1,17 +1,7 @@
-import aws from 'aws-sdk';
-
+import { createS3Client } from './createS3Client';
 import config from '../config';
 
-export type { S3 } from 'aws-sdk';
-
-aws.config.update({
-  accessKeyId: config.aws.access_key,
-  secretAccessKey: config.aws.secret_key,
+export const s3 = createS3Client({
   region: config.s3.region,
+  credentials: { accessKeyId: config.aws.access_key, secretAccessKey: config.aws.secret_key },
 });
-
-export function createS3Client(options: aws.S3.ClientConfiguration = {}): aws.S3 {
-  return new aws.S3(options);
-}
-
-export const s3 = new aws.S3();
