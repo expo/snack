@@ -4,6 +4,7 @@ namespace: production
 resources:
 - ../base
 - vertical-pod-autoscaler.yaml
+- pod-disruption-budget.yaml
 - external-secret-env.yaml
 - external-secret-private-key.yaml
 patchesStrategicMerge:
