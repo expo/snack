@@ -55,7 +55,7 @@ jobs:
         run: yarn lint --max-warnings 0
 
       - name: 🧪 Test snackpub
-        run: yarn test --ci --maxWorkers 1
+        run: yarn test
 
   build:
     if: ${{ github.event_name == 'pull_request' }}

@@ -2,7 +2,7 @@
   "extends": "@tsconfig/node16/tsconfig.json",
   "compilerOptions": {
     "outDir": "./build",
-    "baseUrl": "./src",
+    "rootDir": "./src",
     "allowJs": true,
     "isolatedModules": true,
     "noFallthroughCasesInSwitch": true,
@@ -12,9 +12,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "resolveJsonModule": true,
-    "moduleResolution": "node",
+    "module": "node16",
+    "moduleResolution": "node16",
     "useUnknownInCatchVariables": false,
-    "types": ["node", "jest"]
+    "types": ["node", "bun-types"]
   },
   "include": ["src"]
 }

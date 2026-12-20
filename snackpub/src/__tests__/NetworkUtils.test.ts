@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'bun:test';
 import type { IncomingMessage } from 'http';
 
 import { getRemoteAddress } from '../NetworkUtils';

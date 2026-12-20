@@ -1,3 +1,4 @@
+import { describe, expect, it, mock } from 'bun:test';
 import http from 'http';
 
 import {
@@ -92,13 +93,14 @@ function createMockReq() {
   return {
     method: 'GET',
     url: '/',
-  } as jest.Mocked<http.IncomingMessage>;
+  } as http.IncomingMessage;
 }
 
 function createMockRes() {
   return {
-    end: jest.fn(),
-    write: jest.fn(),
-    writeHead: jest.fn(),
-  } as unknown as jest.Mocked<http.ServerResponse>;
+    end: mock(),
+    write: mock(),
+    writeHead: mock(),
+  } as unknown as http.ServerResponse &
+    Record<'end' | 'write' | 'writeHead', ReturnType<typeof mock>>;
 }
