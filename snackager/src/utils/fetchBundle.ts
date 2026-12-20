@@ -89,9 +89,6 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
 
   const logMetadata = { pkg, redisId: buildStatusRedisId };
 
-  const peerDependencies =
-    fullName === pkg.name ? dependencies : { ...dependencies, [pkg.name]: version };
-
   // Another request is building the package: wait for its build, then look again, so its files or
   // its cached failure answer this request
   async function waitForOtherBuild(): Promise<BundleResponse> {
@@ -163,7 +160,7 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
       hash,
       handle,
       version: pkg.version,
-      dependencies: peerDependencies,
+      dependencies,
     };
   }
 
@@ -190,7 +187,7 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
       const files = await buildPackage({
         pkg,
         deep,
-        externalDependencies: peerDependencies,
+        externalDependencies: dependencies,
         base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
         platforms: unavailable,
         nativeModules: await nativeModules(sdkVersion),

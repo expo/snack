@@ -7,6 +7,7 @@ import { FixturePackage, runBundle } from './helpers/fixturePackage';
 import { ModuleCompileError } from '../../bundler/StopOnBuildFailurePlugin';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
 import logger from '../../logger';
+import resolveDependencies from '../resolveDependencies';
 
 const installDependencies = mock();
 mock.module('../installDependencies', () => ({ default: installDependencies }));
@@ -58,6 +59,41 @@ it('fails with the resolution error when a package has no entry or type definiti
     message: expect.stringContaining(`Can't resolve '' in '${fixture.root}'`),
   });
   expect((failure as Error).message).toBe(((failure as Error).cause as Error).message);
+});
+
+it('exports an empty object for the root of a package that exports only subpaths', async () => {
+  fixture.writeManifest({
+    main: undefined,
+    exports: { './app': './app/index.js', './package.json': './package.json' },
+  });
+  fixture.write('app/index.js', 'module.exports = "app";');
+  const files = await packageBundle(fixture.bundleOptions({ platforms: ['ios', 'web'] }));
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toEqual({});
+  }
+});
+
+it.each([
+  { exports: './missing.js' },
+  { exports: ['./missing.js'] },
+  { exports: {} },
+  { exports: { '.': './missing.js', './app': './app/index.js' } },
+])('fails with the resolution error when exports is $exports', async ({ exports }) => {
+  fixture.writeManifest({ main: undefined, exports });
+  fixture.write('app/index.js', 'module.exports = "app";');
+  await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: expect.stringContaining("Can't resolve"),
+  });
+});
+
+it('fails with the resolution error for a missing subpath of a package that exports only subpaths', async () => {
+  fixture.writeManifest({ main: undefined, exports: { './app': './app/index.js' } });
+  fixture.write('app/index.js', 'module.exports = "app";');
+  await expect(packageBundle(fixture.bundleOptions({ deep: 'missing' }))).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: expect.stringContaining("Can't resolve"),
+  });
 });
 
 it('fails as retryable for no platforms when the package has no type definitions', async () => {
@@ -246,3 +282,58 @@ it('returns the bundle when it cannot remove the Babel cache folder', async () =
     }
   }
 });
+
+it('shares private Firebase classes and state for the lifetime of a loaded app bundle', async () => {
+  fixture.write(
+    'node_modules/@firebase/util/index.js',
+    'exports.FirebaseError = function FirebaseError() {};',
+  );
+  fixture.write(
+    'node_modules/@firebase/app/index.js',
+    'exports.getApps = () => []; exports.FirebaseError = require("@firebase/util").FirebaseError;',
+  );
+  fixture.write('app/index.js', 'module.exports = require("@firebase/app");');
+  fixture.write(
+    'firestore/index.js',
+    'exports.apps = require("@firebase/app").getApps; exports.Error = require("@firebase/util").FirebaseError;',
+  );
+
+  fixture.write('auth/index.js', 'module.exports = require("@firebase/app").getApps;');
+  const appCode = await bundleSubpath('9.0.0', 'app');
+  const serviceCode = await bundleSubpath('9.0.0', 'firestore');
+  const first = runBundle(appCode)['firebase/app'];
+  const second = runBundle(appCode)['firebase/app'];
+  expect(first.FirebaseError).not.toBe(second.FirebaseError);
+  const auth = runBundle(await bundleSubpath('9.0.0', 'auth'), { 'firebase/app': first });
+  expect(auth['firebase/auth']).toBe(first.getApps);
+  for (const app of [first, second]) {
+    const service = runBundle(serviceCode, { 'firebase/app': app })['firebase/firestore'];
+    expect(service.apps).toBe(app.getApps);
+    expect(service.Error).toBe(app.FirebaseError);
+  }
+});
+
+it.each(['8.10.1', '9.0.0'])(
+  'accepts a builder job for firebase@%s that lists only the root peer',
+  async (version) => {
+    fixture.write('node_modules/@firebase/app/index.js', 'exports.getApps = () => [];');
+    fixture.write('firestore/index.js', 'module.exports = require("@firebase/app").getApps();');
+    const files = await packageBundle(
+      fixture.bundleOptions({
+        pkg: { name: 'firebase', version },
+        deep: 'firestore',
+        externalDependencies: { firebase: version },
+      }),
+    );
+    expect(runBundle(files.web['bundle.js'])['firebase/firestore']).toEqual([]);
+  },
+);
+
+async function bundleSubpath(version: string, deep: string): Promise<Buffer> {
+  const pkg = { name: 'firebase', version };
+  const { dependencies } = resolveDependencies(pkg, false, deep);
+  const files = await packageBundle(
+    fixture.bundleOptions({ pkg, deep, externalDependencies: dependencies }),
+  );
+  return files.web['bundle.js'];
+}

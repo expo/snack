@@ -333,7 +333,7 @@ describe('the build a request starts', () => {
     return {
       ...options(),
       deep: 'lib',
-      dependencies: { react: '*' },
+      dependencies: { react: '*', [name]: version },
       hash: `${name}~lib@${version}`,
       latestHash: `${name}~lib@latest`,
       versionSnackager: true,
