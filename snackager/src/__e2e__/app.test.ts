@@ -11,6 +11,11 @@ import config from '../config';
 mock.module('../external/redis', () => ({ createRedisClient: mock() }));
 const { default: app }: typeof import('../app') = require('../app');
 
+it('loads the API entry point without webpack', () => {
+  require('../index');
+  expect(require.resolve('webpack') in require.cache).toBe(false);
+});
+
 describe('/status', () => {
   it('responds to health checks with open CORS headers', async () => {
     const response = await supertest(app()).get('/status').send();

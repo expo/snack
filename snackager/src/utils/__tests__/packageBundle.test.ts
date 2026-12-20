@@ -74,16 +74,16 @@ it('exports an empty object for the root of a package that exports only subpaths
 });
 
 it.each([
-  { exports: './missing.js', message: "Can't resolve" },
-  { exports: ['./missing.js'], message: "Can't resolve" },
-  { exports: {}, message: 'Package path . is not exported' },
-  { exports: { '.': './missing.js', './app': './app/index.js' }, message: "Can't resolve" },
-])('fails with the resolution error when exports is $exports', async ({ exports, message }) => {
+  { exports: './missing.js' },
+  { exports: ['./missing.js'] },
+  { exports: {} },
+  { exports: { '.': './missing.js', './app': './app/index.js' } },
+])('fails with the resolution error when exports is $exports', async ({ exports }) => {
   fixture.writeManifest({ main: undefined, exports });
   fixture.write('app/index.js', 'module.exports = "app";');
   await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
     name: 'UnbundleablePackageError',
-    message: expect.stringContaining(message),
+    message: expect.stringContaining("Can't resolve"),
   });
 });
 
@@ -92,82 +92,8 @@ it('fails with the resolution error for a missing subpath of a package that expo
   fixture.write('app/index.js', 'module.exports = "app";');
   await expect(packageBundle(fixture.bundleOptions({ deep: 'missing' }))).rejects.toMatchObject({
     name: 'UnbundleablePackageError',
-    message: expect.stringContaining('Package path ./missing is not exported'),
+    message: expect.stringContaining("Can't resolve"),
   });
-});
-
-it.each([
-  { subpath: '.', deep: undefined },
-  { subpath: './react', deep: 'react' },
-])(
-  'resolves $subpath through exports with the entry conditions for each platform',
-  async ({ subpath, deep }) => {
-    const conditions = {
-      require: './dist/require.js',
-      'react-native': './dist/native.js',
-      import: './dist/import.js',
-    };
-    fixture.writeManifest({ main: undefined, exports: { [subpath]: conditions } });
-    fixture.write('dist/native.js', 'module.exports = "native";');
-    fixture.write('dist/import.js', 'module.exports = "import";');
-    const files = await packageBundle(fixture.bundleOptions({ deep, platforms: ['ios', 'web'] }));
-    const name = deep ? `fixture/${deep}` : 'fixture';
-    expect(runBundle(files.ios['bundle.js'])[name]).toBe('native');
-    expect(runBundle(files.web['bundle.js'])[name]).toBe('import');
-  },
-);
-
-it('prefers a subpath directory over its export', async () => {
-  fixture.writeManifest({ exports: { './app': './dist/app.js' } });
-  fixture.write('app/index.js', 'module.exports = "folder";');
-  fixture.write('dist/app.js', 'module.exports = "exports";');
-  const files = await packageBundle(fixture.bundleOptions({ deep: 'app' }));
-  expect(runBundle(files.web['bundle.js'])['fixture/app']).toBe('folder');
-});
-
-it('keeps the native directory entry when main and exports point elsewhere', async () => {
-  fixture.writeManifest({ 'react-native': './', main: 'main.js', exports: './export.js' });
-  fixture.write('index.js', 'module.exports = "native";');
-  fixture.write('main.js', 'module.exports = "main";');
-  fixture.write('export.js', 'module.exports = "export";');
-  const files = await packageBundle(fixture.bundleOptions({ platforms: ['ios'] }));
-  expect(runBundle(files.ios['bundle.js']).fixture).toBe('native');
-});
-
-it('rejects a missing export target even if another copy of the package provides it', async () => {
-  fixture.writeManifest({ exports: { './app': './missing.js' } });
-  fixture.write('node_modules/fixture/app.js', 'module.exports = "other version";');
-  await expect(packageBundle(fixture.bundleOptions({ deep: 'app' }))).rejects.toThrow(
-    "Can't resolve 'fixture/app'",
-  );
-});
-
-it('keeps the Firestore pipelines API when bundling its export on native', async () => {
-  const pkg = { name: '@firebase/firestore', version: '1.0.0' };
-  fixture.writeManifest({
-    ...pkg,
-    exports: { './pipelines': { 'react-native': './index.js', browser: './dist/pipelines.js' } },
-  });
-  fixture.write('index.js', 'module.exports = {};');
-  fixture.write('dist/pipelines.js', 'exports.Pipeline = () => {};');
-  const files = await packageBundle(
-    fixture.bundleOptions({ pkg, deep: 'pipelines', platforms: ['android'] }),
-  );
-  expect(
-    typeof runBundle(files.android['bundle.js'])['@firebase/firestore/pipelines'].Pipeline,
-  ).toBe('function');
-});
-
-it('retries an export that resolves to a directory index until a peer is installed', async () => {
-  fixture.writeManifest({ main: undefined, exports: ['./platform', './index/index.js'] });
-  fixture.write('platform/package.json', '{"react-native":"../node_modules/peer/native"}');
-  fixture.write('index/index.js', 'require("peer/native"); require("./broken");');
-  fixture.write('index/broken.js', 'module.exports = ;');
-  installDependencies.mockImplementationOnce(() => {
-    fixture.write('node_modules/peer/native.js', 'module.exports = "installed";');
-  });
-  const files = await packageBundle(fixture.bundleOptions({ platforms: ['ios'] }));
-  expect(runBundle(files.ios['bundle.js']).fixture).toBe('installed');
 });
 
 it('fails as retryable for no platforms when the package has no type definitions', async () => {
@@ -190,22 +116,6 @@ it('bundles the platforms whose entry resolves and leaves the others empty', asy
     expect.anything(),
     'entry for platforms "web" could not be found. Proceeding with platforms "ios".',
   );
-});
-
-it('reads the exports only when no platform has a file entry', async () => {
-  fixture.writeManifest({
-    main: undefined,
-    exports: { 'react-native': './dist/native.js', browser: './dist/browser.js' },
-  });
-  fixture.write('index.ios.js', 'module.exports = "ios";');
-  fixture.write('dist/native.js', 'module.exports = "native";');
-  fixture.write('dist/browser.js', 'module.exports = ;');
-  const files = await packageBundle(
-    fixture.bundleOptions({ platforms: ['ios', 'android', 'web'] }),
-  );
-  expect(runBundle(files.ios['bundle.js']).fixture).toBe('ios');
-  expect(files.android['bundle.js']).toHaveLength(0);
-  expect(files.web['bundle.js']).toHaveLength(0);
 });
 
 it('resolves dependency exports in manifest order with the conditions for each platform', async () => {

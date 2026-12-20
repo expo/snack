@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { receiveArtifacts, type Artifact } from '../builder/artifacts';
 import { maxOutputBytes, readFrames } from '../builder/protocol';
-import { runBuild, type BuildJob } from '../builder/runBuild';
+import type { BuildJob } from '../builder/runBuild';
 import logger from '../logger';
 
 // Allow for cold starts, which took about three seconds during the observed burst
@@ -14,12 +14,14 @@ export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   if (url) {
     return remoteBuild(url, job);
   }
-  // Build in this process only in local development and tests, never in a deployed Snackager API
   if (process.env.NODE_ENV === 'production') {
     throw new Error(
       'BUILDER_URL is not set, so this Snackager API has no Snackager builder, and a deployed Snackager API never builds packages itself. Deploy with .github/workflows/snackager.yml, which sets BUILDER_URL from the Snackager builder service.',
     );
   }
+
+  // A static import would load webpack at startup even when every build runs remotely
+  const { runBuild } = await import('../builder/runBuild.js');
   return runBuild(job);
 }
 
