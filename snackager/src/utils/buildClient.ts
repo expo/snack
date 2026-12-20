@@ -6,8 +6,7 @@ import { maxOutputBytes, readFrames } from '../builder/protocol';
 import { runBuild, type BuildJob } from '../builder/runBuild';
 import logger from '../logger';
 
-// Wait this long before each retry of a build that Cloud Run turned away. A new builder instance
-// starts in about 3 seconds.
+// Allow for cold starts, which took about three seconds during the observed burst
 const retryDelaysMs = [1_000, 2_000, 4_000, 8_000];
 
 export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
@@ -62,10 +61,9 @@ async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
   }
 }
 
-// Answer whether Cloud Run turned the request away before an instance ran it: with HTTP 429, or with
-// HTTP 500 and one of its messages for a request that waited too long for an instance. Cloud Run
-// also answers HTTP 500 after an instance runs out of memory mid-build, and the supervisor sends
-// neither status. Reading or canceling the body frees the connection. See
+// The supervisor sends neither 429 nor 500. Cloud Run can return 500 when an instance runs out
+// of memory mid-build, so only its queue rejection messages make a 500 safe to retry.
+// Read or cancel the body to release the connection. See
 // https://docs.cloud.google.com/run/docs/troubleshooting#abort-request
 async function noInstanceWasAvailable(response: Response): Promise<boolean> {
   if (response.status === 500) {
