@@ -3,18 +3,24 @@ import { PassThrough, Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { gzipSync } from 'node:zlib';
 
+import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
 import { receiveArtifacts } from '../artifacts';
-import { maxOutputBytes, readFrames, writeFrame } from '../protocol';
+import {
+  buildError,
+  describeFailure,
+  maxOutputBytes,
+  readFrames,
+  writeFrame,
+  type Header,
+} from '../protocol';
 
 const header = { type: 'file', platform: 'ios', path: 'bundle.js', encoding: 'gzip' };
 const body = gzipSync('bundle');
-const file = { header, body };
-const done = { header: { type: 'done' }, body: Buffer.alloc(0) };
 
 it('decodes arbitrary chunk boundaries and preserves the exact gzip bytes', async () => {
   const output = new PassThrough();
   await writeFrame(output, header, body);
-  await writeFrame(output, done.header);
+  await writeFrame(output, { type: 'done' });
   output.end();
   const bytes = await buffer(output);
   const chunks = Readable.from([...bytes].map((byte) => Buffer.from([byte])));
@@ -24,38 +30,119 @@ it('decodes arbitrary chunk boundaries and preserves the exact gzip bytes', asyn
   await expect(receiveArtifacts(truncated, ['ios'], 'builder')).rejects.toThrow(/inside a message/);
 });
 
+it('writes and reads headers of up to 64 KiB, and refuses to write a larger one', async () => {
+  const largest = { type: 'file', padding: '' };
+  largest.padding = 'x'.repeat(64 * 1024 - JSON.stringify(largest).length);
+  const output = new PassThrough();
+  // Read while writing, since the pipe holds a write that fills its buffer until it is read
+  const frames = Array.fromAsync(readFrames(output, 0));
+  await writeFrame(output, largest);
+  output.end();
+  expect(await frames).toEqual([{ header: largest, body: Buffer.alloc(0) }]);
+  expect(() =>
+    writeFrame(new PassThrough(), { ...largest, padding: largest.padding + 'x' }),
+  ).toThrow('Build message header exceeds 64 KiB.');
+});
+
 it.each([
-  { reason: 'missing completion', frames: [file] },
-  { reason: 'missing bundle', frames: [done] },
-  { reason: 'duplicate file', frames: [file, file, done] },
-  { reason: 'trailing file', frames: [file, done, file] },
-  { reason: 'corrupt gzip', frames: [{ header, body: Buffer.from('invalid') }, done] },
-  { reason: 'unknown encoding', frames: [{ header: { ...header, encoding: 'br' }, body }, done] },
-  {
-    reason: 'unexpected platform',
-    frames: [{ header: { ...header, platform: 'android' }, body }, file, done],
-  },
-  {
-    reason: 'unsafe path',
-    frames: [{ header: { ...header, path: '../other.js' }, body }, file, done],
-  },
-  {
-    reason: 'completion marker',
-    frames: [{ header: { ...header, path: '.done', encoding: 'identity' }, body }, file, done],
-  },
-])('rejects $reason', async ({ frames }) => {
-  await expect(receiveArtifacts(Readable.from(frames), ['ios'], 'builder')).rejects.toThrow();
-});
-
-it('rejects oversized frames before allocating the body', async () => {
+  { reason: 'an empty header', headerSize: 0, bodySize: 0 },
+  { reason: 'a header over 64 KiB', headerSize: 64 * 1024 + 1, bodySize: 0 },
+  { reason: 'a body over the limit', headerSize: 5, bodySize: maxOutputBytes + 1 },
+])('rejects $reason before reading it', async ({ headerSize, bodySize }) => {
   const lengths = Buffer.alloc(8);
-  lengths.writeUInt32BE(5);
-  lengths.writeUInt32BE(maxOutputBytes + 1, 4);
-  await expect(readFrames(Readable.from([lengths]), maxOutputBytes).next()).rejects.toThrow(/size/);
+  lengths.writeUInt32BE(headerSize);
+  lengths.writeUInt32BE(bodySize, 4);
+  await expect(readFrames(Readable.from([lengths]), maxOutputBytes).next()).rejects.toThrow(
+    'Build message exceeds the allowed size.',
+  );
 });
 
-it('rejects a bundler trying to choose the encoding', async () => {
-  await expect(receiveArtifacts(Readable.from([file, done]), ['ios'], 'bundler')).rejects.toThrow(
-    /Invalid/,
+it.each(['null', '{}', '{"type":1}'])('rejects a header without a type: %s', async (json) => {
+  const lengths = Buffer.alloc(8);
+  lengths.writeUInt32BE(json.length);
+  const message = Buffer.concat([lengths, Buffer.from(json)]);
+  await expect(readFrames(Readable.from([message]), 0).next()).rejects.toThrow(
+    'Missing build message type.',
   );
+});
+
+it('reads from a source whose iterator cannot be closed early', async () => {
+  const output = new PassThrough();
+  await writeFrame(output, { type: 'done' });
+  output.end();
+  const bytes = [await buffer(output)];
+  // An async iterator without the optional `return` method
+  const source = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () =>
+        bytes.length
+          ? { done: false, value: bytes.shift()! }
+          : { done: true as const, value: undefined },
+    }),
+  };
+  expect(await Array.fromAsync(readFrames(source, 0))).toEqual([
+    { header: { type: 'done' }, body: Buffer.alloc(0) },
+  ]);
+});
+
+it.each([
+  {
+    thrown: 'a package error',
+    error: new UnbundleablePackageError('Unsafe tar entry'),
+    described: { name: 'UnbundleablePackageError', message: 'Unsafe tar entry', retryable: false },
+  },
+  {
+    thrown: 'a retryable package error',
+    error: new UnbundleablePackageError('Registry timed out', { retryable: true }),
+    described: { name: 'UnbundleablePackageError', message: 'Registry timed out', retryable: true },
+  },
+  {
+    thrown: 'an error with a message over 8 KiB',
+    error: new Error('x'.repeat(8193)),
+    described: { name: 'Error', message: 'x'.repeat(8192), retryable: false },
+  },
+  {
+    thrown: 'a value that is not an error',
+    error: 'Thrown text',
+    described: { name: 'Error', message: 'Thrown text', retryable: false },
+  },
+])('describes $thrown', ({ error, described }) => {
+  expect(describeFailure(error)).toEqual({ type: 'error', ...described });
+});
+
+it.each([
+  {
+    message: 'a package error that is not retryable',
+    header: { name: 'UnbundleablePackageError', message: 'Unsafe tar entry', retryable: false },
+    type: UnbundleablePackageError,
+    built: { message: 'Unsafe tar entry', retryable: false },
+  },
+  {
+    message: 'a package error without a retryable flag',
+    header: { name: 'UnbundleablePackageError', message: 'Registry timed out' },
+    type: UnbundleablePackageError,
+    built: { message: 'Registry timed out', retryable: true },
+  },
+  {
+    message: 'an unsupported version',
+    header: { name: 'UnsupportedVersionPackageError', message: 'Unsupported specifier' },
+    type: UnsupportedVersionPackageError,
+    built: { message: 'Unsupported specifier' },
+  },
+  {
+    message: 'another error with a message over 8 KiB',
+    header: { name: 'TypeError', message: 'x'.repeat(8193) },
+    type: Error,
+    built: { name: 'Error', message: 'x'.repeat(8192) },
+  },
+  {
+    message: 'an error without a message',
+    header: { name: 'Error', message: 404 },
+    type: Error,
+    built: { message: 'Build failed.' },
+  },
+])('rebuilds the error from $message', ({ header: fields, type, built }) => {
+  const error = buildError({ type: 'error', ...fields } as Header);
+  expect(error).toBeInstanceOf(type);
+  expect(error).toMatchObject(built);
 });

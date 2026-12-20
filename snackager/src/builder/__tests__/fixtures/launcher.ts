@@ -3,7 +3,28 @@ import { spawn } from 'node:child_process';
 import { readSync, writeSync } from 'node:fs';
 import process from 'node:process';
 
-switch (process.argv[2]) {
+const scenario = process.argv[2];
+switch (scenario) {
+  case 'build':
+  case 'exit-after-build':
+  case 'killed-after-build':
+    // Answer with a bundle that holds the job as received
+    writeFrame({ type: 'file', platform: 'ios', path: 'bundle.js' }, readFrame());
+    writeFrame({ type: 'done' });
+    if (scenario === 'killed-after-build') {
+      process.kill(process.pid, 'SIGKILL');
+    }
+    process.exit(scenario === 'build' ? 0 : 2);
+    break;
+  case 'killed':
+    readFrame();
+    process.kill(process.pid, 'SIGKILL');
+    break;
+  case 'wait':
+    readFrame();
+    process.stderr.write('waiting\n');
+    setTimeout(() => process.exit(2), 20_000);
+    break;
   case 'fail-with-request':
     readFrame();
     // Fail while a registry request is outstanding, once the test has broken stdin
@@ -30,9 +51,11 @@ switch (process.argv[2]) {
   }
 }
 
-function readFrame(): void {
+// Read one message from stdin, and return its body
+function readFrame(): Buffer {
   const lengths = readExactly(8);
-  readExactly(lengths.readUInt32BE() + lengths.readUInt32BE(4));
+  const headerSize = lengths.readUInt32BE();
+  return readExactly(headerSize + lengths.readUInt32BE(4)).subarray(headerSize);
 }
 
 function readExactly(size: number): Buffer {
@@ -47,9 +70,10 @@ function readExactly(size: number): Buffer {
   return buffer;
 }
 
-function writeFrame(header: object): void {
+function writeFrame(header: object, body: Buffer = Buffer.alloc(0)): void {
   const json = Buffer.from(JSON.stringify(header));
   const lengths = Buffer.alloc(8);
   lengths.writeUInt32BE(json.length);
-  writeSync(1, Buffer.concat([lengths, json]));
+  lengths.writeUInt32BE(body.length, 4);
+  writeSync(1, Buffer.concat([lengths, json, body]));
 }

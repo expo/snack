@@ -104,13 +104,22 @@ async function main(): Promise<void> {
   await writeFrame(process.stdout, { type: 'done' });
 }
 
-main()
-  .catch(async (e) => {
-    const error =
-      e instanceof UnsupportedSpecifierError ? new UnsupportedVersionPackageError(e.message) : e;
-    await writeFrame(process.stdout, describeFailure(error));
-  })
-  .then(
-    () => process.exit(0),
-    () => process.exit(1),
-  );
+// Resolve with the exit code: 0 once the result or the failure is written, 1 if the failure cannot
+// be written either
+export function run(): Promise<number> {
+  return main()
+    .catch(async (e) => {
+      const error =
+        e instanceof UnsupportedSpecifierError ? new UnsupportedVersionPackageError(e.message) : e;
+      await writeFrame(process.stdout, describeFailure(error));
+    })
+    .then(
+      () => 0,
+      () => 1,
+    );
+}
+
+// Build only when run as a program, so that tests can import this module
+if (require.main === module) {
+  run().then((code) => process.exit(code));
+}

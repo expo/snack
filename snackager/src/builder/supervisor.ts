@@ -1,5 +1,5 @@
 import { accessSync, constants } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import process from 'node:process';
 import { valid } from 'semver';
 import validatePackageName from 'validate-npm-package-name';
@@ -72,14 +72,21 @@ function validJob(job: BuildJob): boolean {
 }
 
 // Cloud Run authenticates the caller. Never run a job directly if the launcher is missing.
-try {
-  accessSync(sandbox, constants.X_OK);
-} catch (e) {
-  throw new Error(
-    'The Cloud Run sandbox launcher is missing or not executable. Enable sandbox_launcher on this container.',
-    { cause: e },
-  );
+export function serve(): Server {
+  try {
+    accessSync(sandbox, constants.X_OK);
+  } catch (e) {
+    throw new Error(
+      'The Cloud Run sandbox launcher is missing or not executable. Enable sandbox_launcher on this container.',
+      { cause: e },
+    );
+  }
+  return createServer((request, response) => {
+    handle(request, response).catch((e) => response.destroy(e));
+  }).listen(Number(process.env.PORT ?? 8080), '0.0.0.0');
 }
-createServer((request, response) => {
-  handle(request, response).catch((e) => response.destroy(e));
-}).listen(Number(process.env.PORT ?? 8080), '0.0.0.0');
+
+// Serve only when run as a program, so that tests can import this module
+if (require.main === module) {
+  serve();
+}
