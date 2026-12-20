@@ -1,0 +1,248 @@
+import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import fs from 'fs';
+import process from 'node:process';
+import webpack from 'webpack';
+
+import { FixturePackage, runBundle } from './helpers/fixturePackage';
+import { ModuleCompileError } from '../../bundler/StopOnBuildFailurePlugin';
+import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
+import logger from '../../logger';
+
+const installDependencies = mock();
+mock.module('../installDependencies', () => ({ default: installDependencies }));
+const { default: packageBundle }: typeof import('../packageBundle') = require('../packageBundle');
+
+let fixture: FixturePackage;
+
+beforeEach(() => {
+  // Use the bundler's in-process minifier for these single-file bundles
+  process.env = { ...process.env, SNACKAGER_BUNDLER: '1' };
+  fixture = new FixturePackage();
+  fixture.writeManifest();
+});
+
+afterEach(() => {
+  installDependencies.mockReset();
+  fixture.remove();
+});
+
+it('fails as retryable without a package directory', async () => {
+  await expect(packageBundle(fixture.bundleOptions({ cwd: undefined }))).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'Missing package directory for "fixture@1.0.0".',
+    retryable: true,
+  });
+});
+
+it.each([
+  { manifest: { types: 'lib/types.d.ts', typings: 'missing.d.ts' }, file: 'lib/types.d.ts' },
+  { manifest: { typings: 'lib/typings' }, file: 'lib/typings.d.ts' },
+  { manifest: {}, file: 'index.d.ts' },
+])('bundles nothing for a type definition package in $file', async ({ manifest, file }) => {
+  fixture.writeManifest({ main: undefined, ...manifest });
+  fixture.write(file, 'export declare const value: number;');
+  expect(await packageBundle(fixture.bundleOptions({ platforms: ['ios', 'web'] }))).toEqual({
+    ios: { 'bundle.js': Buffer.alloc(0) },
+    web: { 'bundle.js': Buffer.alloc(0) },
+  });
+});
+
+it('fails with the resolution error when a package has no entry or type definitions', async () => {
+  fixture.writeManifest({ main: 'missing.js' });
+  const failure = await packageBundle(fixture.bundleOptions({ platforms: ['ios', 'web'] })).catch(
+    (e: unknown) => e,
+  );
+  expect(failure).toBeInstanceOf(UnbundleablePackageError);
+  expect(failure).toMatchObject({
+    retryable: false,
+    message: expect.stringContaining(`Can't resolve '' in '${fixture.root}'`),
+  });
+  expect((failure as Error).message).toBe(((failure as Error).cause as Error).message);
+});
+
+it('fails as retryable for no platforms when the package has no type definitions', async () => {
+  fixture.write('index.js', 'module.exports = 42;');
+  await expect(packageBundle(fixture.bundleOptions({ platforms: [] }))).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: expect.stringContaining(`${fixture.root}/index.d.ts`),
+    retryable: true,
+  });
+});
+
+it('bundles the platforms whose entry resolves and leaves the others empty', async () => {
+  fixture.writeManifest({ main: './index' });
+  fixture.write('index.ios.js', 'module.exports = "ios entry";');
+  const warn = spyOn(logger, 'warn');
+  const files = await packageBundle(fixture.bundleOptions({ platforms: ['ios', 'web'] }));
+  expect(runBundle(files.ios['bundle.js']).fixture).toBe('ios entry');
+  expect(files.web).toEqual({ 'bundle.js': Buffer.alloc(0) });
+  expect(warn).toHaveBeenCalledWith(
+    expect.anything(),
+    'entry for platforms "web" could not be found. Proceeding with platforms "ios".',
+  );
+});
+
+it('stops at a failed index entry of a package without main fields', async () => {
+  fixture.writeManifest({ main: undefined });
+  fixture.write('index.js', 'module.exports = ;');
+  const logError = spyOn(logger, 'error');
+  const failure = packageBundle(fixture.bundleOptions({ platforms: ['ios'] }));
+  await expect(failure).rejects.toBeInstanceOf(ModuleCompileError);
+  expect(logError).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ name: 'react-native-reanimated', version: '2.0.0' }, true],
+  [{ name: 'react-native-reanimated', version: '1.13.0' }, false],
+  [{ name: 'moti', version: '0.29.0' }, true],
+  [{ name: '@motify/components', version: '0.18.0' }, true],
+])('transforms worklets when bundling %o: %p', async (pkg, transformed) => {
+  fixture.write('index.js', 'module.exports = function worklet() { "worklet"; return 42; };');
+  const files = await packageBundle(fixture.bundleOptions({ pkg }));
+  expect(files.web['bundle.js'].toString().includes('__workletHash')).toBe(transformed);
+});
+
+it.each(['The compiler failed', ''])(
+  'logs a fatal compiler error and fails as retryable (message %p)',
+  async (message) => {
+    fixture.write('index.js', 'module.exports = 42;');
+    const error = new Error(message);
+    spyOn(webpack.MultiCompiler.prototype, 'run').mockImplementation((callback) => callback(error));
+    const logError = spyOn(logger, 'error').mockReturnValue(undefined);
+    await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+      name: 'UnbundleablePackageError',
+      message,
+      cause: error,
+      retryable: true,
+    });
+    expect(logError).toHaveBeenCalledWith({ error }, 'error running compiler');
+  },
+);
+
+it('installs each missing dependency at the version the package or SDK declares', async () => {
+  const requests = [
+    'from-dependencies',
+    'listed-external/lib',
+    'from-dev-dependencies',
+    '@scope/from-sdk/lib',
+    'Legacy-Name',
+    'unknown',
+  ];
+  fixture.write(
+    'index.js',
+    `module.exports = [${requests.map((request) => `require(${JSON.stringify(request)})`)}];`,
+  );
+  installDependencies.mockImplementationOnce(() => {
+    for (const request of requests) {
+      fixture.write(`node_modules/${request}.js`, `module.exports = "installed ${request}";`);
+    }
+  });
+  const files = await packageBundle(
+    fixture.bundleOptions({
+      pkg: {
+        name: 'fixture',
+        version: '1.0.0',
+        dependencies: { 'from-dependencies': '^1.0.0' },
+        devDependencies: { 'from-dependencies': '^9.0.0', 'from-dev-dependencies': '^2.0.0' },
+      },
+      externalDependencies: { 'listed-external': '3.0.0' },
+      nativeModules: { '@scope/from-sdk': '4.0.0', 'from-dev-dependencies': '9.0.0' },
+    }),
+  );
+  expect(installDependencies).toHaveBeenCalledTimes(1);
+  expect(installDependencies.mock.calls[0][2]).toEqual({
+    'from-dependencies': '^1.0.0',
+    'listed-external': '3.0.0',
+    'from-dev-dependencies': '^2.0.0',
+    '@scope/from-sdk': '4.0.0',
+    'Legacy-Name': '*',
+    unknown: '*',
+  });
+  expect(runBundle(files.web['bundle.js']).fixture).toEqual(
+    requests.map((name) => `installed ${name}`),
+  );
+});
+
+it.each(['_private', '@scope'])('fails on the invalid package name in %s', async (request) => {
+  fixture.write('index.js', `require(${JSON.stringify(request)});`);
+  await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: `Invalid module ${request} - Module not found: Error: Can't resolve '${request}' in '${fixture.root}'`,
+    retryable: false,
+  });
+  expect(installDependencies).not.toHaveBeenCalled();
+});
+
+it('fails when an installed dependency still cannot be resolved', async () => {
+  fixture.write('index.js', 'require("peer");');
+  await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'Cannot resolve module peer after installing it as a dependency',
+    retryable: false,
+  });
+  expect(installDependencies).toHaveBeenCalledTimes(1);
+});
+
+it('rejects a dev dependency version that is not semver', async () => {
+  fixture.write('index.js', 'require("peer");');
+  const pkg = { name: 'fixture', version: '1.0.0', devDependencies: { peer: 'github:owner/peer' } };
+  const failure = await packageBundle(fixture.bundleOptions({ pkg })).catch((e: unknown) => e);
+  expect(failure).toBeInstanceOf(UnsupportedVersionPackageError);
+  expect((failure as Error).message).toBe(
+    'Snack does not support non-semver version references, found: "peer" = "github:owner/peer".',
+  );
+  expect(installDependencies).not.toHaveBeenCalled();
+});
+
+// webpack applies externals to imports but not to require.context, so the external stays missing
+it('gives up after ten attempts when a missing context names an external package', async () => {
+  fixture.write('index.js', 'module.exports = require.context("react-native", false, /\\.js$/);');
+  const run = spyOn(webpack.Compiler.prototype, 'run');
+  await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'Bundling failed, too many cycles',
+    retryable: false,
+  });
+  expect(run).toHaveBeenCalledTimes(10);
+  expect(installDependencies).not.toHaveBeenCalled();
+});
+
+it('transforms worklets after an import shows the package uses Reanimated', async () => {
+  fixture.write(
+    'index.js',
+    'require("react-native-reanimated/lib/core"); module.exports = function worklet() { "worklet"; return 42; };',
+  );
+  installDependencies.mockImplementationOnce(() => {
+    fixture.write('node_modules/react-native-reanimated/lib/core.js', 'module.exports = 1;');
+  });
+  const files = await packageBundle(fixture.bundleOptions());
+  expect(installDependencies.mock.calls[0][2]).toEqual({ 'react-native-reanimated': '*' });
+  expect(files.web['bundle.js'].toString()).toContain('__workletHash');
+});
+
+it('returns the bundle when it cannot remove the Babel cache folder', async () => {
+  fixture.write('index.js', 'module.exports = "bundled";');
+  const rm = fs.promises.rm;
+  const error = new Error('EBUSY: resource busy or locked');
+  let babelCacheDirectory: string | undefined;
+  spyOn(fs.promises, 'rm').mockImplementation((target, options) => {
+    if (!String(target).includes('snackager-babel-')) {
+      return rm(target, options);
+    }
+    babelCacheDirectory = String(target);
+    return Promise.reject(error);
+  });
+  const warn = spyOn(logger, 'warn');
+  try {
+    const files = await packageBundle(fixture.bundleOptions());
+    expect(runBundle(files.web['bundle.js']).fixture).toBe('bundled');
+    expect(warn).toHaveBeenCalledWith(
+      { error, babelCacheDirectory },
+      'could not remove the Babel cache folder',
+    );
+  } finally {
+    if (babelCacheDirectory) {
+      await rm(babelCacheDirectory, { recursive: true, force: true });
+    }
+  }
+});

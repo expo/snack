@@ -39,11 +39,9 @@ const transformLoader: LoaderDefinitionFunction = function (source, inputMap) {
       // Let Babel parse unsupported syntax and report errors in the original source
     }
     if (result?.status === 'complete' && !result.code.includes('@babel/runtime/helpers/esm/')) {
-      this.callback(
-        null,
-        result.code,
-        typeof result.map === 'string' ? JSON.parse(result.map) : result.map ?? undefined,
-      );
+      // The map lacks the `version` and `sources` that webpack's type requires. Webpack does not read
+      // it, since bundles have no source maps.
+      this.callback(null, result.code, result.map as any);
       return;
     }
   }

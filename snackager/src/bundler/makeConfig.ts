@@ -155,25 +155,26 @@ export default ({
     },
     externals: [
       ...uniq([...externals, ...getCoreExternals(), ...getPackageExternals()]),
-      ({ request }, callback) => {
+      (data, callback) => {
+        const request = data.request ?? '';
         // Mark the Expo Router entry point as external
-        if (expoRouterPlugin && request?.startsWith('module://app')) {
+        if (expoRouterPlugin && request.startsWith('module://app')) {
           return callback(undefined, 'commonjs ' + request);
         }
 
         // Mark imports such as react-native-gesture-handler/DrawerLayout to be external
         // Otherwise it will pull in the whole library
-        if (/^react-native-gesture-handler\/[^/]+$/.test(request!)) {
+        if (/^react-native-gesture-handler\/[^/]+$/.test(request)) {
           return callback(undefined, 'commonjs ' + request);
         }
 
         // Mark both the `react-native-vector-icons` _and_ `@expo/vector-icons` as external, including any nested require
         // This allows us to mark `react-native-vector-icons/MaterialCommunityIcons` as external
         // Both these libraries have special hardcoded handling in the Snack runtime (in modules)
-        if (/react-native-vector-icons(\/.*)?/.test(request!)) {
+        if (/react-native-vector-icons(\/.*)?/.test(request)) {
           return callback(undefined, 'commonjs ' + request);
         }
-        if (/@expo\/vector-icons(\/.*)?/.test(request!)) {
+        if (/@expo\/vector-icons(\/.*)?/.test(request)) {
           return callback(undefined, 'commonjs ' + request);
         }
 

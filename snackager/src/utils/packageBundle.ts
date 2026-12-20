@@ -214,10 +214,10 @@ async function packageBundleUnsafe({
     await new Promise<void>((resolve) => compiler.close(() => resolve()));
   }
 
-  const result = stats.toJson();
+  const errors = stats.toJson({ all: false, errors: true }).errors!;
 
-  if (result.errors?.length) {
-    throw new UnbundleablePackageError(result.errors.map((error) => error.message).join('\n'));
+  if (errors.length) {
+    throw new UnbundleablePackageError(errors.map((error) => error.message).join('\n'));
   }
 
   logger.info({ pkg }, `bundle generated`);
@@ -336,9 +336,7 @@ async function bundleWithRetries(
           let match: RegExpExecArray | null = null;
           const matches: string[] = [];
           while ((match = regex.exec(e.message)) != null) {
-            if (match && match.length > 1) {
-              matches.push(match[1]);
-            }
+            matches.push(match[1]);
           }
           const packageUsesSources: { [key: string]: boolean } = {};
           const missingPackages = _.uniq(
