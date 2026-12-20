@@ -13,7 +13,7 @@ import RewriteImportsPlugin from './RewriteImportsPlugin';
 import StopOnBuildFailurePlugin from './StopOnBuildFailurePlugin';
 import { getCoreExternals, getPackageExternals } from './externals';
 import type { FirebaseBundle } from './firebase';
-import getResolverConfig from './getResolverConfig';
+import getResolverConfig, { useNativeExports } from './getResolverConfig';
 
 type Options = {
   root: string;
@@ -197,13 +197,10 @@ export default ({
 function resolveNativeExports(compiler: webpack.Compiler): void {
   compiler.hooks.normalModuleFactory.tap('resolveNativeExports', (factory) => {
     factory.hooks.beforeResolve.tap('resolveNativeExports', (data) => {
-      // Keep Firestore on the same files as saved bundles so the modular and compat APIs share
-      // classes. Firebase 13.5.1 also maps the native pipelines entry to a file without Pipeline.
-      if (/^@firebase\/firestore(?:-compat)?(?:\/|$)/.test(data.request)) {
-        return;
+      if (useNativeExports(data.request)) {
+        // Keep webpack's defaults for dependencies that offer only browser and Node builds
+        data.resolveOptions = { ...data.resolveOptions, conditionNames: ['react-native', '...'] };
       }
-      // Keep webpack's defaults for dependencies that offer only browser and Node builds
-      data.resolveOptions = { ...data.resolveOptions, conditionNames: ['react-native', '...'] };
     });
   });
 }
