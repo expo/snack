@@ -43,14 +43,16 @@ spec:
           ports:
           - containerPort: 3000
             name: http
-          # Leave room for bursts of npm metadata requests. With eight fetch slots, Node peaked
-          # at 254 MiB in a test that sent 39 requests at once with the cache bypassed.
+          # Request the full memory limit so the scheduler leaves room for bursts. With eight
+          # npm metadata fetch slots, the API container peaked at 240 MiB in a Bun benchmark
+          # that included 39 simultaneous requests with `bypassCache=true`. Leave CPU uncapped
+          # so the API can use spare capacity during bursts.
           resources:
             limits:
               memory: 300Mi
             requests:
               cpu: 25m
-              memory: 128Mi
+              memory: 300Mi
           lifecycle:
             preStop:
               exec:
