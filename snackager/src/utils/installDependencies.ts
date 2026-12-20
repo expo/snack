@@ -33,7 +33,7 @@ export async function installAndMount(
     'registry' | 'storeDir' | 'resources' | 'unpack' | 'extraDeps' | 'packageName'
   >,
 ): Promise<{ view: View; mountRoot: string; cwd: string }> {
-  const { view } = await install(deps, {
+  const result = await install(deps, {
     registry: options.registry,
     mode: 'mixed',
     store: options.storeDir,
@@ -44,9 +44,8 @@ export async function installAndMount(
     throw classifyInstallFailure(e);
   });
 
-  if (!view) {
-    throw new Error('smolpm mixed install did not return a view');
-  }
+  // smolpm returns a view in mixed mode
+  const view = result.view!;
 
   try {
     const mountRoot = mountView(view);

@@ -12,9 +12,7 @@ const size = require('image-size');
 type Config = {
   platform: string;
   root: string;
-  packageRoot?: string;
-  outputPath?: string | ((path: string) => string);
-  publicPath?: string | ((path: string) => string);
+  packageRoot: string;
 };
 
 type ImageSize = {
@@ -37,13 +35,13 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
   let info: ImageSize | null = null;
 
   try {
-    info = size(Buffer.isBuffer(content) ? content : Buffer.from(content));
+    info = size(content);
   } catch {
     // Asset is not an image
   }
 
   const dirname = path.dirname(filepath);
-  const packageRoot = config.packageRoot ?? config.root;
+  const { packageRoot } = config;
   const url =
     dirname === packageRoot || dirname.startsWith(`${packageRoot}${path.sep}`)
       ? path.relative(packageRoot, dirname)
@@ -99,32 +97,13 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
   );
 
   pairs.forEach((item) => {
-    let dest = item.destination;
-
-    if (config.outputPath) {
-      // support functions as outputPath to generate them dynamically
-      dest =
-        typeof config.outputPath === 'function'
-          ? config.outputPath(dest)
-          : path.join(config.outputPath, dest);
-    }
-
-    this.emitFile(dest, item.content, undefined);
+    this.emitFile(item.destination, item.content, undefined);
   });
 
   const buffers = pairs.map((item) => item.content);
   const hashes = buffers.map((b) => hasha(b, { algorithm: 'md5' }));
 
-  let publicPath = `__webpack_public_path__ + ${JSON.stringify(path.join('/', 'assets'))}`;
-
-  if (config.publicPath) {
-    // support functions as publicPath to generate them dynamically
-    publicPath = JSON.stringify(
-      typeof config.publicPath === 'function'
-        ? config.publicPath(url)
-        : path.join(config.publicPath, url),
-    );
-  }
+  const publicPath = `__webpack_public_path__ + ${JSON.stringify(path.join('/', 'assets'))}`;
 
   // Special case for fonts on web, which cannot be a registered
   // as an asset, but need to be a direct URL to the resource.

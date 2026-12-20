@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, type Mock, mock } from 'bun:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { createResources, UnsupportedSpecifierError } from 'smolpm';
+import { createResources, type Registry, UnsupportedSpecifierError } from 'smolpm';
 
 import { BABEL_RUNTIME_VERSION, removeReadOnlyDir, mockRegistry } from './helpers/mockRegistry';
 import installPackage, { defaultUnpackFilter, SMOLPM_UNPACK_DISK_VERSION } from '../installPackage';
@@ -20,29 +20,30 @@ it('keeps runtime files and filters native builds, archives, docs and source map
     'examples/preset.js',
     'src/foo.spec.ts',
     'assets/shader.glsl',
+    'LICENSE',
+    'lib.v2/index.js',
+    'nested/prebuilds/index.js',
   ];
   const dropped = [
-    'README.md',
-    'dist/index.js.map',
-    'tsconfig.tsbuildinfo',
-    'prebuilds/linux-x64/native.node',
-    'prebuilds/linux-x64/meta.json',
-    'local-maven-repo/pkg.jar',
-    'ios/Frameworks/Lib.xcframework/Info.plist',
-    'ios/Frameworks/Lib.xcframework/ios-arm64/Lib',
-    'Foo.framework/Foo',
-    'Foo.dSYM/Contents/Info.plist',
-    'ios/App.xcodeproj/project.pbxproj',
-    'artifacts/prebuilt.tgz',
     'artifacts/prebuilt.tar.gz',
-    'artifacts/prebuilt.zip',
-    'ios/NativeModule.swift',
-    'ios/Mod.podspec',
-    'android/build.gradle',
-    'android/src/main/java/Mod.java',
-    'android/libs/native.aar',
-    'cpp/native.cpp',
-    'lib/foo.so',
+    'dist/index.js.map',
+    'PREBUILDS/linux-x64/meta.json',
+    'local-maven-repo/metadata.xml',
+    ...['xcframework', 'framework', 'dSYM', 'xcodeproj', 'xcworkspace'].map(
+      (ext) => `ios/Library.${ext}/Contents/file`,
+    ),
+    ...[
+      'map md markdown tsbuildinfo',
+      'node a so dylib dll exe lib o obj aar jar dex apk ipa',
+      'tar tgz gz bz2 xz zst zip',
+      'c cc cpp cxx h hh hpp hxx m mm swift kt kts java',
+      'gradle podspec plist pbxproj cmake gyp gypi xcconfig modulemap',
+      'pch sln vcxproj props targets storyboard xib xcprivacy',
+    ]
+      .join(' ')
+      .split(' ')
+      .map((ext) => `dist/module.${ext}`),
+    'README.MD',
   ];
   expect([...kept, ...dropped].filter(defaultUnpackFilter)).toEqual(kept);
   expect(SMOLPM_UNPACK_DISK_VERSION).toBe('snackager-filter-v3');
@@ -116,6 +117,76 @@ describe('installPackage', () => {
       await installed.view.release();
     }
     expect(() => fs.readFileSync(path.join(installed.cwd, 'index.js'), 'utf8')).toThrow(/ENOENT/);
+  });
+
+  it('installs from the configured registry into the temporary folder by default', async () => {
+    mock.module('../../builder/settings', () => ({
+      tmpdir: storeDir,
+      registry: 'https://npm.example',
+    }));
+    const fetch = serveRegistry(
+      'https://npm.example',
+      mockRegistry({ fixture: { files: { 'index.js': '', 'README.md': 'docs' } } }),
+    );
+
+    const installed = await installPackage({ name: 'fixture', version: '1.0.0' });
+    try {
+      expect(installed.storeDir).toBe(path.join(storeDir, '.smolpm-store'));
+      expect(installed.unpack).toEqual({
+        filter: defaultUnpackFilter,
+        diskVersion: SMOLPM_UNPACK_DISK_VERSION,
+      });
+      expect(fs.existsSync(path.join(installed.cwd, 'index.js'))).toBe(true);
+      expect(fs.existsSync(path.join(installed.cwd, 'README.md'))).toBe(false);
+      expect(fetch).toHaveBeenCalledWith('https://npm.example/fixture', expect.anything());
+    } finally {
+      await installed.view.release();
+    }
+  });
+
+  it('installs from the given registry URL with the given unpack options', async () => {
+    const fetch = serveRegistry(
+      'https://mirror.example',
+      mockRegistry({ fixture: { files: { 'README.md': 'docs', 'notes.txt': 'notes' } } }),
+    );
+    const unpack = { filter: (entry: string) => !entry.endsWith('.txt'), diskVersion: 'test' };
+
+    const installed = await installPackage(
+      { name: 'fixture', version: '1.0.0' },
+      { registryUrl: 'https://mirror.example', storeDir, unpack },
+    );
+    try {
+      expect(installed.unpack).toBe(unpack);
+      expect(fs.existsSync(path.join(installed.cwd, 'README.md'))).toBe(true);
+      expect(fs.existsSync(path.join(installed.cwd, 'notes.txt'))).toBe(false);
+      expect(fetch).toHaveBeenCalledWith('https://mirror.example/fixture', expect.anything());
+    } finally {
+      await installed.view.release();
+    }
+  });
+
+  it.each([
+    { name: '@babel/runtime', version: '7.0.0' },
+    { name: 'fixture', version: '1.0.0', dependencies: { '@babel/runtime': '7.0.0' } },
+  ])('adds no second @babel/runtime to $name', async (pkg) => {
+    const registry = mockRegistry({
+      '@babel/runtime': { version: '7.0.0' },
+      fixture: { dependencies: { '@babel/runtime': '7.0.0' } },
+    });
+    const installed = await installPackage(pkg, { registry, storeDir });
+    try {
+      expect(installed.deps).toEqual({ [pkg.name]: pkg.version });
+      expect(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(installed.mountRoot, 'node_modules/@babel/runtime/package.json'),
+            'utf8',
+          ),
+        ).version,
+      ).toBe('7.0.0');
+    } finally {
+      await installed.view.release();
+    }
   });
 
   it.each(['git+https://example.com/x.git', 'file:./local', 'workspace:*'])(
@@ -214,3 +285,28 @@ describe('installPackage', () => {
     }
   });
 });
+
+// smolpm sends metadata and tarball requests through fetch-nodeshim
+function serveRegistry(
+  url: string,
+  registry: Registry,
+): Mock<(input: string) => Promise<Response>> {
+  const fetch = mock(async (input: string) => {
+    if (input.startsWith('https://registry.example/') && input.endsWith('.tgz')) {
+      const name = input.slice('https://registry.example/'.length, -'.tgz'.length);
+      return new Response(await registry.tarball(await registry.pkg(name, '*')));
+    }
+    if (!input.startsWith(url + '/')) {
+      throw new Error(`Unexpected fetch of ${input}: serve the registry this test expects.`);
+    }
+    const name = decodeURIComponent(input.slice(url.length + 1));
+    const { version, deps, dist } = await registry.pkg(name, '*');
+    return Response.json({
+      name,
+      'dist-tags': { latest: version },
+      versions: { [version]: { version, dependencies: deps, dist } },
+    });
+  });
+  mock.module('fetch-nodeshim', () => ({ fetch, default: fetch }));
+  return fetch;
+}

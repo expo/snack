@@ -3,44 +3,37 @@ import fs from 'fs';
 import path from 'path';
 
 type ResolveRequest = {
-  path: string | false;
+  path: string;
   relativePath?: string;
 };
 
 type Options = {
-  test?: RegExp;
   platform: string;
 };
 
 type CollectedAssets = {
   [scale: string]: {
-    platform: string;
+    platform: string | undefined;
     name: string;
   };
 };
 
 export default class AssetResolver {
-  /**
-   * TODO: It is unclear whether AssetResolver as a plugin is still needed. No tests are
-   * affected by disabling the AssetResolver plugin. It looks like `assetLoader.ts`
-   * resolves all file suffixes for all current tests. AssetResolver as a plugin does seem
-   * to cover more file-extensions, which may explain why it's needed. It is not clear though
-   * which packages have assets that need to be resolved this way.
-   */
+  // Resolve an unsuffixed import when only platform or scale variants exist on disk
   static test = /\.(bmp|gif|jpg|jpeg|png|psd|svg|webp|m4v|aac|aiff|caf|m4a|mp3|wav|html|pdf)$/;
 
   constructor(private options: Options) {}
 
   apply(resolver: any): void {
     const platform = this.options.platform;
-    const testPath = this.options.test ?? AssetResolver.test;
+    const testPath = AssetResolver.test;
 
     resolver
       .getHook('file')
       .tapAsync(
         'SnackagerAssetResolverPlugin',
         (request: ResolveRequest, _context: any, callback: Function) => {
-          if (typeof request.path === 'string' && testPath.test(request.path)) {
+          if (testPath.test(request.path)) {
             const requestPath = request.path;
             (resolver.fileSystem as typeof fs).readdir(
               path.dirname(request.path),
@@ -101,7 +94,6 @@ export default class AssetResolver {
       ? new RegExp(`^${escapeStringRegexp(name)}(@\\d+(\\.\\d+)?x)?${suffix}`)
       : new RegExp(`^${escapeStringRegexp(name)}${suffix}`);
 
-    // Build a map of files according to the scale
     return list.reduce<CollectedAssets>((acc, curr) => {
       const match = regex.exec(curr);
 
@@ -109,13 +101,11 @@ export default class AssetResolver {
         const [, scale = '@1x', , , plat] = match;
 
         if (acc[scale]) {
-          // platform takes highest prio, so if it exists, don't do anything
           if (acc[scale].platform === plat) {
             return acc;
           }
 
-          // native takes second prio, so if it exists and platform doesn't, don't do anything
-          if (platform !== 'web' && acc[scale].platform === 'native' && !plat) {
+          if (acc[scale].platform === 'native' && !plat) {
             return acc;
           }
         }

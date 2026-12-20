@@ -29,7 +29,8 @@ function hasDirectImportChain(
 ): boolean {
   const root = compilation.compiler.context;
   const manifest = path.join(root, 'package.json');
-  const { extensions = [] } = compilation.options.resolve;
+  // webpack's defaults set the extensions when the configuration does not
+  const extensions = compilation.options.resolve.extensions!;
   while (module instanceof NormalModule) {
     const file = module.resource;
     if (

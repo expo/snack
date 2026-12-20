@@ -1,7 +1,8 @@
-import { expect, it } from 'bun:test';
+import { expect, it, spyOn } from 'bun:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import * as smolpm from 'smolpm';
 import {
   InvalidPackageNameError,
   PackageNotFoundError,
@@ -25,20 +26,19 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     const registry = mockRegistry({
       fixture: { files: { 'index.js': 'module.exports = "fixture";' } },
       '@scope/peer': { files: { 'index.js': 'module.exports = "peer";' } },
+      unversioned: { version: '2.0.0', files: { 'index.js': 'module.exports = "unversioned";' } },
     });
 
     installed = await installPackage({ name: 'fixture', version: '1.0.0' }, { registry, storeDir });
     const prevMountRoot = installed.mountRoot;
 
-    const view = await installDependencies(
-      { name: 'fixture', version: '1.0.0' } as any,
-      installed,
-      {
-        '@scope/peer': '1.0.0',
-      },
-    );
+    const view = await installDependencies({ name: 'fixture', version: '1.0.0' }, installed, {
+      '@scope/peer': '1.0.0',
+      unversioned: null,
+    });
 
     expect(view).toBe(installed.view);
+    expect(installed.deps).toMatchObject({ '@scope/peer': '1.0.0', unversioned: '*' });
     expect(installed.mountRoot.startsWith('/__smolpm__/')).toBe(true);
     expect(installed.mountRoot).not.toBe(prevMountRoot);
     expect(installed.cwd).toBe(path.posix.join(installed.mountRoot, 'node_modules/fixture'));
@@ -51,8 +51,36 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     expect(
       fs.readFileSync(path.join(installed.mountRoot, 'node_modules/@scope/peer/index.js'), 'utf8'),
     ).toBe('module.exports = "peer";');
+    expect(
+      fs.readFileSync(path.join(installed.mountRoot, 'node_modules/unversioned/index.js'), 'utf8'),
+    ).toBe('module.exports = "unversioned";');
   } finally {
     await installed?.view.release();
+    await fs.promises.rm(storeDir, { recursive: true, force: true });
+  }
+});
+
+it('needs an install session to add dependencies', async () => {
+  await expect(
+    installDependencies({ name: 'fixture', version: '1.0.0' }, undefined, { peer: '1.0.0' }),
+  ).rejects.toThrow('Cannot install dependencies for "fixture@1.0.0" without a session.');
+});
+
+it('releases the installed files when mounting the view fails', async () => {
+  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
+  const resources = smolpm.createResources();
+  const registry = mockRegistry({ fixture: { files: { 'index.js': 'module.exports = 42;' } } });
+  const error = new Error('Cannot mount the test view');
+  spyOn(smolpm, 'mountView').mockImplementationOnce(() => {
+    expect(resources.bytes).toBeGreaterThan(0);
+    throw error;
+  });
+  try {
+    await expect(
+      installPackage({ name: 'fixture', version: '1.0.0' }, { resources, registry, storeDir }),
+    ).rejects.toBe(error);
+    expect(resources.bytes).toBe(0);
+  } finally {
     await fs.promises.rm(storeDir, { recursive: true, force: true });
   }
 });
