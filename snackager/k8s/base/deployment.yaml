@@ -43,12 +43,14 @@ spec:
           ports:
           - containerPort: 3000
             name: http
+          # Leave room for bursts of npm metadata requests. With eight fetch slots, Node peaked
+          # at 254 MiB in a test that sent 39 requests at once with the cache bypassed.
           resources:
             limits:
-              memory: 5Gi
+              memory: 300Mi
             requests:
-              cpu: 180m
-              memory: 5Gi
+              cpu: 25m
+              memory: 128Mi
           lifecycle:
             preStop:
               exec:

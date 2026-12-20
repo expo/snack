@@ -1,0 +1,14 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snackager
+  annotations:
+    workloads.cast.ai/configuration: |
+      vertical:
+        optimization: "off"
+spec:
+  template:
+    metadata:
+      labels:
+        # Keep the webhook from applying a cached recommendation to the first pods in a rollout
+        workload-autoscaler.cast.ai/ignore: "true"
