@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 
 import logger, { setLogFormat } from './logger';
-import fetchMetadata from './utils/fetchMetadata';
+import fetchMetadata, { fetchManifest } from './utils/fetchMetadata';
 import findVersion from './utils/findVersion';
 import getBundleInfo from './utils/getBundleInfo';
 import installPackage from './utils/installPackage';
@@ -49,7 +49,8 @@ async function main(): Promise<void> {
 
   const meta = await fetchMetadata(qualified, { scope, id });
   const { version, isLatest } = findVersion(qualified, meta, tag);
-  const { pkg, dependencies } = resolveDependencies(meta, version, isLatest, deep);
+  const manifest = await fetchManifest(qualified, version, { scope, id });
+  const { pkg, dependencies } = resolveDependencies(manifest, isLatest, deep);
 
   const installed = await installPackage(pkg);
 

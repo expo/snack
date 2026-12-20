@@ -13,7 +13,7 @@ const { buildPackage }: typeof import('../buildClient') = require('../buildClien
 
 const url = 'https://snackager-builder-test.run.app';
 const job: BuildJob = {
-  pkg: { name: 'fixture', version: '1.0.0', dist: { shasum: '', tarball: '' } },
+  pkg: { name: 'fixture', version: '1.0.0' },
   platforms: ['ios'],
   base: 'https://example.com/fixture',
   versioned: true,

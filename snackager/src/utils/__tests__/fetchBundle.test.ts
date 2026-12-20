@@ -155,7 +155,7 @@ describe('the log line that ends a build', () => {
 
 function options(): Parameters<typeof fetchBundle>[0] {
   return {
-    pkg: { name, version, dist: { shasum: '', tarball: '' } },
+    pkg: { name, version },
     version,
     platforms: ['ios'],
     rebuild: false,

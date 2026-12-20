@@ -2,7 +2,7 @@ import { validRange } from 'semver';
 
 import { isExternal } from '../bundler/externals';
 import { UnsupportedVersionPackageError } from '../errors';
-import { Metadata, Package } from '../types';
+import { Package } from '../types';
 
 // TODO: find the typescript definitions for this package, `@types/semver-utils` doesn't exists
 const semverUtils = require('semver-utils');
@@ -25,12 +25,11 @@ type ResolvedDependencies = {
 };
 
 export default function resolveDependencies(
-  meta: Metadata,
-  version: string,
+  pkg: Package,
   isLatest: boolean,
   deep?: string | null,
 ): ResolvedDependencies {
-  const pkg = meta.versions[version];
+  const { version } = pkg;
   const { peerDependencies = {} } = pkg;
   const dependencies: { [key: string]: string | null } = {};
 

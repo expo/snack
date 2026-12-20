@@ -11,10 +11,11 @@ import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../
 import { finishBuild, isBuildPending, startBuild, waitForBuild } from '../buildStatus';
 
 const fetchMetadata = mock();
+const fetchManifest = mock();
 const buildPackage = mock();
 const publishBundle = mock();
 mock.module('../publishBundle', () => ({ publishBundle }));
-mock.module('../fetchMetadata', () => ({ default: fetchMetadata }));
+mock.module('../fetchMetadata', () => ({ default: fetchMetadata, fetchManifest }));
 mock.module('../buildClient', () => ({ buildPackage }));
 mock.module('../../git', () => ({ default: mock() }));
 mock.module('../../external/aws', () => ({ s3: {} }));
@@ -62,8 +63,9 @@ describeWithRedis('build status in Redis', () => {
     fetchMetadata.mockResolvedValue({
       name,
       'dist-tags': { latest: version },
-      versions: { [version]: { name, version, dist: { shasum: '', tarball: '' } } },
+      versions: [version],
     });
+    fetchManifest.mockResolvedValue({ name, version });
     return {
       app: supertest(createApp()),
       name,
