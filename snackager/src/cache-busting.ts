@@ -20,6 +20,7 @@ const cacheBusting: { version: number; packages: { [name: string]: number } } = 
     '@expo-google-fonts/.*': 2,
     '@react-navigation/drawer': 3,
     'react-native-svg': 1,
+    'firebase(/.*)?': 1,
   },
 };
 

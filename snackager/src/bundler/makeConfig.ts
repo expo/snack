@@ -5,12 +5,14 @@ import snackRequireContext = require('snack-require-context/snackager');
 import TerserPlugin from 'terser-webpack-plugin';
 import webpack from 'webpack';
 
+import FirebaseModulesPlugin from './FirebaseModulesPlugin';
 import MinifyOncePlugin from './MinifyOncePlugin';
 import RestrictFilesPlugin from './RestrictFilesPlugin';
 import RestrictLoadersPlugin from './RestrictLoadersPlugin';
 import RewriteImportsPlugin from './RewriteImportsPlugin';
 import StopOnBuildFailurePlugin from './StopOnBuildFailurePlugin';
 import { getCoreExternals, getPackageExternals } from './externals';
+import type { FirebaseBundle } from './firebase';
 import getResolverConfig from './getResolverConfig';
 
 type Options = {
@@ -25,6 +27,7 @@ type Options = {
     publicPath?: string; // from ./utils/packageBundle
   };
   externals: string[];
+  firebase?: FirebaseBundle;
   platform: string;
   // The subpath or preferred manifest entry before resolution tries any fallback
   entryRequest?: string;
@@ -44,6 +47,7 @@ export default ({
   entry,
   output,
   externals,
+  firebase,
   platform,
   entryRequest,
   reanimatedPlugin,
@@ -71,6 +75,8 @@ export default ({
     },
     optimization: {
       moduleIds: 'size',
+      // Any entry can be the first to load a shared file, so each must retain its complete exports
+      ...(firebase && { usedExports: false, concatenateModules: false, mangleExports: false }),
       emitOnErrors: false,
       minimize: true,
       // Explicitly configure the Terser plugin to not generate "bundle.js.LICENSE.txt" files
@@ -85,6 +91,7 @@ export default ({
     },
     plugins: [
       ...(platform !== 'web' && entryRequest ? [new StopOnBuildFailurePlugin(entryRequest)] : []),
+      ...(firebase ? [new FirebaseModulesPlugin(firebase.version, firebase.subpath)] : []),
       new RestrictLoadersPlugin([scriptLoader, assetLoader]),
       new RestrictFilesPlugin(root),
       new MinifyOncePlugin(minifiedSources ?? new Map()),
@@ -154,6 +161,7 @@ export default ({
       ],
     },
     externals: [
+      ...(firebase ? [firebase.externals] : []),
       ...uniq([...externals, ...getCoreExternals(), ...getPackageExternals()]),
       (data, callback) => {
         const request = data.request ?? '';

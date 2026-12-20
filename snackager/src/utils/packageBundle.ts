@@ -14,6 +14,7 @@ import installDependencies, { type InstalledPackage } from './installDependencie
 import { isValidVersionSpecifier } from './resolveDependencies';
 import { ModuleCompileError } from '../bundler/StopOnBuildFailurePlugin';
 import { isExternal } from '../bundler/externals';
+import { getFirebaseBundle } from '../bundler/firebase';
 import getResolverConfig, { getMainFields } from '../bundler/getResolverConfig';
 import makeConfig from '../bundler/makeConfig';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
@@ -93,8 +94,14 @@ async function packageBundleUnsafe({
   const validEntries = entries.filter(({ error }) => !error);
   const invalidEntries = entries.filter(({ error }) => error);
 
-  // If we couldn't resolve any entry file, check if it's a TypeScript definition package
   if (invalidEntries.length === entries.length) {
+    // The runtime rejects an empty response body. Export an empty namespace so a Snack can
+    // load the root alongside the subpaths that contain the implementation.
+    if (!deep && exportsOnlySubpaths(packageJson)) {
+      logger.info({ pkg, platforms }, `the package exports only subpaths, so its root is empty`);
+      const bundle = Buffer.from(`exports[${JSON.stringify(pkg.name)}] = {};`);
+      return Object.fromEntries(platforms.map((platform) => [platform, { 'bundle.js': bundle }]));
+    }
     try {
       const file = path.join(packageDir, packageJson.types || packageJson.typings || 'index');
       await fs.promises.stat(file.endsWith('.d.ts') ? file : `${file}.d.ts`);
@@ -130,6 +137,11 @@ async function packageBundleUnsafe({
     );
   }
 
+  const firebase = getFirebaseBundle(pkg.name, pkg.version, deep);
+  // An older API can send jobs to a newer builder during deployment. Only emit requires that
+  // the API lists as peers, since the runtime resolves them from the Snack's dependencies.
+  const shareFirebase =
+    firebase && Object.values(firebase.externals).every(([peer]) => externals.includes(peer));
   const configs = validEntries.map(({ entry, platform }, index) => ({
     // Compile the platforms one after another, so each reuses the Babel output of the ones before
     name: platform,
@@ -145,6 +157,7 @@ async function packageBundleUnsafe({
         publicPath: `${base}-${platform}`,
       },
       externals,
+      firebase: shareFirebase ? firebase : undefined,
       platform,
       entryRequest:
         deep ??
@@ -462,4 +475,9 @@ async function bundleWithRetries(
   // This is a fail-safe situation in case the installation of dependencies
   // does not resolve the "Missing modules" reported by the bundler.
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
+}
+
+function exportsOnlySubpaths({ exports }: { exports?: unknown }): boolean {
+  const keys = Object.keys(exports ?? {});
+  return keys.length > 0 && keys.every((key) => key.startsWith('./'));
 }

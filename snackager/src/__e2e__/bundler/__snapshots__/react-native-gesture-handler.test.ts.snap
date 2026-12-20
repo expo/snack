@@ -75,7 +75,9 @@ exports[`creates bundle for subpath 1`] = `
     },
   },
   "name": "react-native-gesture-handler",
-  "peerDependencies": {},
+  "peerDependencies": {
+    "react-native-gesture-handler": "1.6.0",
+  },
   "version": "1.6.0",
 }
 `;

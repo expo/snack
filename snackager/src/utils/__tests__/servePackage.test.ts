@@ -61,7 +61,7 @@ it("builds the matching version with a deadline measured from the request's arri
     deep: 'lib',
     platforms: ['ios', 'web'],
     rebuild: false,
-    dependencies: { react: '*' },
+    dependencies: { react: '*', '@scope/fixture': '1.1.0' },
     hash: '@scope~fixture~lib@1.1.0',
     latestHash: '@scope~fixture~lib@latest',
     versionSnackager: true,

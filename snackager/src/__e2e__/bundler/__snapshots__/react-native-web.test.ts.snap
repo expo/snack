@@ -26,6 +26,7 @@ exports[`creates bundle for subpath of core package 1`] = `
   "peerDependencies": {
     "react": "^16.5.1",
     "react-dom": "^16.5.1",
+    "react-native-web": "0.14.4",
   },
   "version": "0.14.4",
 }

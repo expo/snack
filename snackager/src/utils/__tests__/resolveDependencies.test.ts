@@ -42,8 +42,23 @@ it('returns latest version and deep module', () => {
   expect(resolveDependencies(fixture['1.0.0'], true, 'lib/some/module')).toMatchObject({
     pkg: fixture['1.0.0'],
     hash: '<package>~lib~some~module@1.0.0',
+    dependencies: { '<package>': '1.0.0' },
     latestHash: '<package>~lib~some~module@latest',
   });
+});
+
+it.each([
+  ['9.0.0', 'auth/web-extension', ['firebase', 'firebase/app']],
+  ['13.5.1', 'compat/firestore', ['firebase', 'firebase/app', 'firebase/compat/app']],
+  ['13.5.1', 'compat/app', ['firebase', 'firebase/app']],
+  ['13.5.1', 'app', ['firebase']],
+  ['13.5.1', 'package.json', ['firebase']],
+  ['13.5.1', null, []],
+  ['8.10.1', 'firestore', ['firebase']],
+] as const)('resolves peers for firebase@%s subpath %s', (version, deep, peers) => {
+  expect(resolveDependencies({ name: 'firebase', version }, false, deep).dependencies).toEqual(
+    Object.fromEntries(peers.map((name) => [name, version])),
+  );
 });
 
 it('adds `@expo/vector-icons` instead of `react-native-vector-icons` as peer dependency', () => {

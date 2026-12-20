@@ -46,6 +46,7 @@ exports[`creates bundle for react-native-screens/native-stack 1`] = `
   "peerDependencies": {
     "react": "*",
     "react-native": "*",
+    "react-native-screens": "2.11.0",
   },
   "version": "2.11.0",
 }

@@ -2,6 +2,7 @@ import { validRange } from 'semver';
 
 import peerDependencyVersion from './peerDependencyVersion';
 import { isExternal } from '../bundler/externals';
+import { getFirebaseBundle } from '../bundler/firebase';
 import { UnsupportedVersionPackageError } from '../errors';
 import { Package } from '../types';
 
@@ -61,6 +62,16 @@ export default function resolveDependencies(
     for (const name in deps) {
       if (isExternal(name) && !dependencies[name] && !IGNORED_DEPENDENCIES.includes(name)) {
         dependencies[name] = deps[name];
+      }
+    }
+  }
+
+  if (deep) {
+    dependencies[pkg.name] = version;
+    const firebase = getFirebaseBundle(pkg.name, version, deep);
+    if (firebase) {
+      for (const [request] of Object.values(firebase.externals)) {
+        dependencies[request] = version;
       }
     }
   }
