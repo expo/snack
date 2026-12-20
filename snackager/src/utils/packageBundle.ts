@@ -9,14 +9,13 @@ import semver from 'semver';
 import { UnsupportedSpecifierError } from 'smolpm';
 import validate from 'validate-npm-package-name';
 import webpack from 'webpack';
-import ResolverFactory from 'webpack/lib/ResolverFactory';
 
 import installDependencies, { type InstalledPackage } from './installDependencies';
 import { isValidVersionSpecifier } from './resolveDependencies';
 import { ModuleCompileError } from '../bundler/StopOnBuildFailurePlugin';
 import { isExternal } from '../bundler/externals';
 import { getFirebaseBundle } from '../bundler/firebase';
-import getResolverConfig, { getMainFields, useNativeExports } from '../bundler/getResolverConfig';
+import getResolverConfig, { getMainFields } from '../bundler/getResolverConfig';
 import makeConfig from '../bundler/makeConfig';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
 import logger from '../logger';
@@ -72,19 +71,30 @@ async function packageBundleUnsafe({
   const mountRoot = installed?.mountRoot ?? packageDir;
   const content = await fs.promises.readFile(path.join(packageDir, 'package.json'), 'utf8');
   const packageJson = JSON.parse(content);
-  const request = deep ? `${pkg.name}/${deep}` : pkg.name;
 
-  const entryPath = path.join(packageDir, deep ?? '');
-  let entries = await Promise.all(platforms.map((platform) => resolveEntry(platform, entryPath)));
-  const fromExports = packageJson.exports && entries.every(({ error }) => error);
-  if (fromExports) {
-    entries = await Promise.all(
-      platforms.map((platform) => resolveEntry(platform, packageDir, request)),
-    );
-  }
-  const [invalidEntries, validEntries] = _.partition(entries, 'error');
+  const entries = await Promise.all(
+    platforms.map(
+      (platform) =>
+        new Promise<ResolvedEntry>((resolve) => {
+          // TODO: check why the types doesn't match here
+          const resolveEntry = enhancedResolve.create({
+            ...getResolverConfig(platform),
+            ...(installed ? { fileSystem: fs as any } : {}),
+          } as any);
+          resolveEntry(path.join(packageDir, deep ?? ''), '', (err, res) =>
+            resolve({
+              platform,
+              entry: err ? '' : res,
+              error: err,
+            }),
+          );
+        }),
+    ),
+  );
+  const validEntries = entries.filter(({ error }) => !error);
+  const invalidEntries = entries.filter(({ error }) => error);
 
-  if (!validEntries.length) {
+  if (invalidEntries.length === entries.length) {
     // The runtime rejects an empty response body. Export an empty namespace so a Snack can
     // load the root alongside the subpaths that contain the implementation.
     if (!deep && exportsOnlySubpaths(packageJson)) {
@@ -143,20 +153,18 @@ async function packageBundleUnsafe({
       output: {
         path: `/${platform}`,
         filename: 'bundle.js',
-        library: request,
+        library: `${pkg.name}${deep ? `/${deep}` : ''}`,
         publicPath: `${base}-${platform}`,
       },
       externals,
       firebase: shareFirebase ? firebase : undefined,
       platform,
-      // An install can change which export target resolves, so allow retries even for a failed entry
-      entryRequest: fromExports
-        ? undefined
-        : deep ??
-          getMainFields(platform)
-            .map((field) => packageJson[field])
-            .find((value) => typeof value === 'string' && value.length) ??
-          'index',
+      entryRequest:
+        deep ??
+        getMainFields(platform)
+          .map((field) => packageJson[field])
+          .find((value) => typeof value === 'string' && value.length) ??
+        'index',
       // The reanimated2 plugin scans the package for worklets and converts
       // them so they can be executed directly on the UI thread.
       // This is currently only done for the reanimated package itsself, but
@@ -467,41 +475,6 @@ async function bundleWithRetries(
   // This is a fail-safe situation in case the installation of dependencies
   // does not resolve the "Missing modules" reported by the bundler.
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
-}
-
-function resolveEntry(
-  platform: string,
-  directory: string,
-  request?: string,
-): Promise<ResolvedEntry> {
-  const options = { ...getResolverConfig(platform), fileSystem: fs };
-  return new Promise((resolve) => {
-    const done = (error?: Error | null, entry = ''): void => resolve({ platform, entry, error });
-    if (!request) {
-      // Keep enhanced-resolve 4 for paths. Version 5 skips main fields set to "./".
-      const resolvePath = enhancedResolve.create(
-        options as enhancedResolve.ResolverFactory.ResolverOption,
-      );
-      resolvePath(directory, '', done);
-      return;
-    }
-    // Use webpack's enhanced-resolve 5 and its production entry conditions. Webpack applies
-    // browser aliases when it compiles the resolved file.
-    const resolver = new ResolverFactory().get('normal', {
-      ...options,
-      // Resolve only the package's self-reference, even if another version is installed nearby
-      modules: [],
-      conditionNames: [
-        ...(platform !== 'web' && useNativeExports(request) ? ['react-native'] : []),
-        'import',
-        'module',
-        'webpack',
-        'production',
-        'browser',
-      ],
-    });
-    resolver.resolve({}, directory, request, {}, done);
-  });
 }
 
 function exportsOnlySubpaths({ exports }: { exports?: unknown }): boolean {
