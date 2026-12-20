@@ -1,11 +1,9 @@
 import { validRange } from 'semver';
 
+import peerDependencyVersion from './peerDependencyVersion';
 import { isExternal } from '../bundler/externals';
 import { UnsupportedVersionPackageError } from '../errors';
 import { Package } from '../types';
-
-// TODO: find the typescript definitions for this package, `@types/semver-utils` doesn't exists
-const semverUtils = require('semver-utils');
 
 // There are two special types of dependencies that should not be included in Snackager results.
 // 1. "Ignored dependencies" - dependencies that are ok to include in the output, but should not be bundled.
@@ -52,22 +50,7 @@ export default function resolveDependencies(
     } else if (name === 'react-native-vector-icons') {
       dependencies['@expo/vector-icons'] = null;
     } else {
-      const range = peerDependencies[name];
-      const semvers = semverUtils.parseRange(range);
-
-      const last = semvers.pop();
-
-      if (last) {
-        let semver = semverUtils.stringify(last);
-
-        if (last.operator === '>' || last.operator === '>=') {
-          semver = `^${semver}`;
-        }
-
-        dependencies[name] = semver;
-      } else {
-        dependencies[name] = range;
-      }
+      dependencies[name] = peerDependencyVersion(peerDependencies[name]);
     }
   }
 

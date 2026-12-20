@@ -68,26 +68,15 @@ it('hides `@babel/core` as peer dependency', () => {
   expect(result.pkg.peerDependencies).not.toHaveProperty('@babel/core');
 });
 
-it("answers another peer dependency at the version its range's last comparator names, as a caret range for a lower bound", () => {
+it('answers another peer dependency through peerDependencyVersion', () => {
   const pkg = {
     name: '<package>',
     version: '1.0.0',
-    peerDependencies: {
-      react: '^18.2.0',
-      'react-dom': '>=16.8.0',
-      'react-native-gesture-handler': '>1.0.0',
-      'react-native-svg': '12.x || 13.x',
-      'react-native-reanimated': '>=2 <4',
-      'expo-font': '*',
-    },
+    peerDependencies: { 'react-native-svg': '12.x || 13.x', redux: '>4.0.0' },
   };
   expect(resolveDependencies(pkg, false).dependencies).toEqual({
-    react: '18.2.0',
-    'react-dom': '^16.8.0',
-    'react-native-gesture-handler': '^1.0.0',
-    'react-native-svg': '13.x.0',
-    'react-native-reanimated': '4.0.0',
-    'expo-font': '*',
+    'react-native-svg': '13.x',
+    redux: '^4.0.0',
   });
 });
 
