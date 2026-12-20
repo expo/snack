@@ -12,8 +12,9 @@ import webpack from 'webpack';
 
 import installDependencies, { type InstalledPackage } from './installDependencies';
 import { isValidVersionSpecifier } from './resolveDependencies';
+import { ModuleCompileError } from '../bundler/StopOnBuildFailurePlugin';
 import { isExternal } from '../bundler/externals';
-import getResolverConfig from '../bundler/getResolverConfig';
+import getResolverConfig, { getMainFields } from '../bundler/getResolverConfig';
 import makeConfig from '../bundler/makeConfig';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
 import logger from '../logger';
@@ -145,6 +146,12 @@ async function packageBundleUnsafe({
       },
       externals,
       platform,
+      entryRequest:
+        deep ??
+        getMainFields(platform)
+          .map((field) => packageJson[field])
+          .find((value) => typeof value === 'string' && value.length) ??
+        'index',
       // The reanimated2 plugin scans the package for worklets and converts
       // them so they can be executed directly on the UI thread.
       // This is currently only done for the reanimated package itsself, but
@@ -199,7 +206,9 @@ async function packageBundleUnsafe({
       }),
     );
   } catch (error) {
-    logger.error({ error }, 'error running compiler');
+    if (!(error instanceof ModuleCompileError)) {
+      logger.error({ error }, 'error running compiler');
+    }
     throw error;
   } finally {
     await new Promise<void>((resolve) => compiler.close(() => resolve()));
@@ -310,6 +319,9 @@ async function bundleWithRetries(
       });
       return files;
     } catch (e) {
+      if (e instanceof ModuleCompileError) {
+        throw e;
+      }
       try {
         // A lot of packages have a missing peerDep.
         // For example 'react-native-responsive-grid@0.32.4' has a dependency

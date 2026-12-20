@@ -9,6 +9,7 @@ import MinifyOncePlugin from './MinifyOncePlugin';
 import RestrictFilesPlugin from './RestrictFilesPlugin';
 import RestrictLoadersPlugin from './RestrictLoadersPlugin';
 import RewriteImportsPlugin from './RewriteImportsPlugin';
+import StopOnBuildFailurePlugin from './StopOnBuildFailurePlugin';
 import { getCoreExternals, getPackageExternals } from './externals';
 import getResolverConfig from './getResolverConfig';
 
@@ -25,6 +26,8 @@ type Options = {
   };
   externals: string[];
   platform: string;
+  // The subpath or preferred manifest entry before resolution tries any fallback
+  entryRequest?: string;
   reanimatedPlugin?: boolean;
   expoRouterPlugin?: boolean;
   noxcturnal?: boolean;
@@ -42,6 +45,7 @@ export default ({
   output,
   externals,
   platform,
+  entryRequest,
   reanimatedPlugin,
   expoRouterPlugin,
   noxcturnal,
@@ -80,6 +84,7 @@ export default ({
       ],
     },
     plugins: [
+      ...(platform !== 'web' && entryRequest ? [new StopOnBuildFailurePlugin(entryRequest)] : []),
       new RestrictLoadersPlugin([scriptLoader, assetLoader]),
       new RestrictFilesPlugin(root),
       new MinifyOncePlugin(minifiedSources ?? new Map()),
