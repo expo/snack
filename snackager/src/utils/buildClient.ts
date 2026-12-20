@@ -1,8 +1,13 @@
 import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { receiveArtifacts, type Artifact } from '../builder/artifacts';
 import { maxOutputBytes, readFrames } from '../builder/protocol';
 import { runBuild, type BuildJob } from '../builder/runBuild';
+import logger from '../logger';
+
+// Allow for cold starts, which took about three seconds during the observed burst
+const retryDelaysMs = [1_000, 2_000, 4_000, 8_000];
 
 export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   const url = process.env.BUILDER_URL;
@@ -27,23 +32,49 @@ async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
   ) {
     throw new Error('Set BUILDER_URL to the Cloud Run service URI without a path.');
   }
-  const response = await fetch(url + '/build', {
+  const init = {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${await fetchIdToken(url)}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(job),
-    redirect: 'error',
+    redirect: 'error' as const,
     signal: AbortSignal.timeout(360_000),
-  });
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    throw new Error(
-      `The Snackager builder returned HTTP ${response.status}. Check Cloud Run access and logs.`,
+  };
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url + '/build', init);
+    if (response.ok && response.body) {
+      return receiveArtifacts(readFrames(response.body, maxOutputBytes), job.platforms, 'builder');
+    }
+    const delayMs = retryDelaysMs[attempt];
+    if (!(await noInstanceWasAvailable(response)) || delayMs === undefined) {
+      throw new Error(
+        `The Snackager builder returned HTTP ${response.status}. Check Cloud Run access and logs.`,
+      );
+    }
+    logger.warn(
+      { pkg: job.pkg, status: response.status, delayMs },
+      'Retrying after Cloud Run turned away the build request',
+    );
+    await sleep(delayMs, undefined, { signal: init.signal });
+  }
+}
+
+// The supervisor sends neither 429 nor 500. Cloud Run can return 500 when an instance runs out
+// of memory mid-build, so only its queue rejection messages make a 500 safe to retry.
+// Read or cancel the body to release the connection. See
+// https://docs.cloud.google.com/run/docs/troubleshooting#abort-request
+async function noInstanceWasAvailable(response: Response): Promise<boolean> {
+  if (response.status === 500) {
+    const message = await response.text();
+    return (
+      message.includes('The request was aborted because there was no available instance') ||
+      message.includes('The request was aborted after waiting too long for an available instance')
     );
   }
-  return receiveArtifacts(readFrames(response.body, maxOutputBytes), job.platforms, 'builder');
+  await response.body?.cancel();
+  return response.status === 429;
 }
 
 // Fetch an ID token for the Snackager API's Google service account from the GKE metadata server,
