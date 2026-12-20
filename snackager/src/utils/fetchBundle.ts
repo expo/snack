@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { UnsupportedSpecifierError } from 'smolpm';
 
+import RecentSet from './RecentSet';
 import { buildPackage } from './buildClient';
 import {
   finishBuild,
@@ -37,6 +38,10 @@ type Options = {
 };
 
 const client = createRedisClient();
+
+// Remember only hits because a build can publish a missing marker at any time. This relies on
+// S3 keeping current markers. Rebuilds overwrite them and cache busting changes versioned URLs.
+export const confirmedMarkers = new RecentSet<string>(10_000);
 
 // Hold a request for a package that is being built until its build ends, for at most this long. A
 // longer build finishes in the background. The limit fits the load balancer's 60-second connection
@@ -142,8 +147,13 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
           config.s3.bucket
         }/${encodeURIComponent(handle)}-${platform}/.done`;
 
+        if (confirmedMarkers.has(url)) {
+          return;
+        }
         const status = await checkMarker(url, { ...logMetadata, platform });
-        if (status !== 200) {
+        if (status === 200) {
+          confirmedMarkers.add(url);
+        } else {
           logger.info(
             { ...logMetadata, platform, status },
             `is not cached for platform: ${platform}`,
