@@ -44,7 +44,7 @@ available.
 
 > Running the development server is not yet possible for external contributors as it requires protected secrets.
 
-Use `yarn start` to run the Snackager development server. By default the local server will always connect to the staging database and proxy the staging redis proxy. If you'd like to connect them to production instead, edit the `k8s/development/kustomization.yaml` file to include `../production` instead of `../staging` and run `yarn start:production` instead.
+Use `yarn start` to run the Snackager development server against staging configuration and the staging Redis proxy. Run `yarn start:production` to connect to production configuration and Redis instead.
 
 To get a bundle, do a `GET` request with the following format:
 
@@ -91,9 +91,7 @@ After the `eval`, the module will be available under `global.__snack_exports`.
 
 ### Debugging
 
-Set `DEBUG_LOCAL_FILES=true` to leave temp files and write all files to disk instead of using MemoryFS. This will disable checking for files on S3 and uploading files. The files will be written to `$TMPDIR/snackager`.
-
-> `DEBUG_LOCAL_FILES` is always set to true when running locally. Edit `k8s/development/kustomization.yaml` to change this.
+Set `DEBUG_LOCAL_FILES=true` to leave temp files and write all files to disk instead of using MemoryFS. This disables checking for files on S3 and uploading files, and writes files to `$TMPDIR/snackager`.
 
 To force rebuilding a package, pass `rebuild=true` when requesting to bundle a package. Note that this can only be enabled when `DEBUG_LOCAL_FILES` is specified.
 

@@ -12,4 +12,4 @@ eqeqeq = ["warn", "smart"]
 "@typescript-eslint/no-explicit-any" = "off"
 
 [fmt]
-ignorePatterns = ["build/**", "api/build/**", "builder/build/**", "coverage/**", "clones/**", "k8s/**", "structure-tests/**", "README.md"]
+ignorePatterns = ["build/**", "api/build/**", "builder/build/**", "coverage/**", "clones/**", "k8s/**", "README.md"]
