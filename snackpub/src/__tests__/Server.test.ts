@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { EventEmitter } from 'node:events';
+import net from 'node:net';
 import { io as createSocketClient, type Socket as ClientSocket } from 'socket.io-client';
 
 import { startServerAsync, type SnackpubServer, type SnackpubServerOptions } from '../index';
-import type { RedisClientType } from '../types';
+import type { RedisClient } from '../RateLimiter';
 
 type SubListener = (message: Buffer, channel: Buffer) => void;
 
@@ -103,60 +104,80 @@ class FakeRedisClient extends EventEmitter {
   multi(): {
     incr: (key: string) => any;
     expire: (key: string, seconds: number) => any;
-    exec: () => Promise<[number, number]>;
+    exec: () => Promise<(number | boolean)[]>;
   } {
-    let targetKey = '';
+    const ops: { type: 'incr' | 'expire'; key: string }[] = [];
     const chain = {
       incr: (key: string) => {
-        targetKey = key;
+        ops.push({ type: 'incr', key });
         return chain;
       },
-      expire: () => chain,
-      exec: async (): Promise<[number, number]> => {
-        const next = (this.bus.counts.get(targetKey) ?? 0) + 1;
-        this.bus.counts.set(targetKey, next);
-        return [next, 1];
+      expire: (key: string) => {
+        ops.push({ type: 'expire', key });
+        return chain;
       },
+      exec: async (): Promise<(number | boolean)[]> =>
+        ops.map((op) => {
+          if (op.type === 'incr') {
+            const next = (this.bus.counts.get(op.key) ?? 0) + 1;
+            this.bus.counts.set(op.key, next);
+            return next;
+          }
+          return true;
+        }),
     };
     return chain;
   }
 }
 
-const activeServers: SnackpubServer[] = [];
-const activeClients: ClientSocket[] = [];
-
-afterEach(async () => {
-  while (activeClients.length > 0) {
-    activeClients.pop()?.disconnect();
-  }
-  while (activeServers.length > 0) {
-    await activeServers.pop()?.closeAsync();
-  }
-});
-
-function createClientSocket(
-  port: number,
-  options: { transports?: string[]; extraHeaders?: Record<string, string> } = {},
-): ClientSocket {
-  const client = createSocketClient(`http://127.0.0.1:${port}`, {
-    transports: options.transports ?? ['websocket'],
-    forceNew: true,
-    reconnection: false,
-    extraHeaders: options.extraHeaders,
-  });
-  activeClients.push(client);
-  return client;
+interface TestHarness {
+  trackServer: (server: SnackpubServer) => SnackpubServer;
+  createSocket: (
+    port: number,
+    options?: { transports?: string[]; extraHeaders?: Record<string, string> },
+  ) => ClientSocket;
+  connect: (
+    port: number,
+    options?: { transports?: string[]; extraHeaders?: Record<string, string> },
+  ) => Promise<ClientSocket>;
+  cleanup: () => Promise<void>;
 }
 
-function connectClient(
-  port: number,
-  options: { transports?: string[]; extraHeaders?: Record<string, string> } = {},
-): Promise<ClientSocket> {
-  const client = createClientSocket(port, options);
-  return new Promise((resolve, reject) => {
-    client.once('connect', () => resolve(client));
-    client.once('connect_error', reject);
-  });
+function createHarness(): TestHarness {
+  const servers: SnackpubServer[] = [];
+  const clients: ClientSocket[] = [];
+  const createSocket: TestHarness['createSocket'] = (port, options = {}) => {
+    const client = createSocketClient(`http://127.0.0.1:${port}`, {
+      transports: options.transports ?? ['websocket'],
+      forceNew: true,
+      reconnection: false,
+      extraHeaders: options.extraHeaders,
+    });
+    clients.push(client);
+    return client;
+  };
+  return {
+    trackServer: (server) => {
+      servers.push(server);
+      return server;
+    },
+    createSocket,
+    connect: (port, options) => {
+      const client = createSocket(port, options);
+      return new Promise((resolve, reject) => {
+        client.once('connect', () => resolve(client));
+        client.once('connect_error', reject);
+      });
+    },
+    cleanup: async () => {
+      while (clients.length > 0) {
+        clients.pop()?.disconnect();
+      }
+      while (servers.length > 0) {
+        await servers.pop()?.closeAsync();
+      }
+    },
+  };
 }
 
 function waitForEvent<T>(socket: ClientSocket, event: string): Promise<T> {
@@ -183,6 +204,21 @@ async function httpGet(port: number, path: string): Promise<{ status: number; bo
   return { status: res.status, body: await res.text() };
 }
 
+function sendRawHttp(port: number, rawRequest: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write(rawRequest);
+    });
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => {
+      data += chunk;
+    });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+}
+
 describe('Snackpub server', () => {
   it('requires REDIS_URL in production mode', async () => {
     await expect(
@@ -190,32 +226,40 @@ describe('Snackpub server', () => {
     ).rejects.toThrow('Redis must be configured');
   });
 
-  it('routes Socket.IO channel lifecycle over WebSocket and polling upgrade and wires HTTP health checks', async () => {
+  it('routes Socket.IO channel lifecycle over WebSocket and HTTP polling and wires HTTP health and error paths', async () => {
+    const harness = createHarness();
     const logSpy = spyOn(console, 'log').mockImplementation(() => {});
     try {
-      const server = await startServerAsync({ port: 0, host: '127.0.0.1' });
-      activeServers.push(server);
+      const server = harness.trackServer(await startServerAsync({ port: 0, host: '127.0.0.1' }));
 
-      const [live, c1, c2, unbound] = await Promise.all([
+      // Verify HTTP health checks, /socket.io without trailing slash, malformed Host -> 400,
+      // and both WebSocket and HTTP long-polling transports (polling exercises POST /socket.io/)
+      const [live, ready, noSlashHandshake, malformedResp, c1, c2, unbound] = await Promise.all([
         httpGet(server.port, '/status/live'),
-        connectClient(server.port, { transports: ['websocket'] }),
-        connectClient(server.port, { transports: ['polling', 'websocket'] }),
-        connectClient(server.port, { transports: ['websocket'] }),
+        httpGet(server.port, '/status/ready'),
+        httpGet(server.port, '/socket.io?EIO=4&transport=polling'),
+        sendRawHttp(
+          server.port,
+          'GET /status/live HTTP/1.1\r\nHost: bad:host:999\r\nConnection: close\r\n\r\n',
+        ),
+        harness.connect(server.port, { transports: ['websocket'] }),
+        harness.connect(server.port, { transports: ['polling'] }),
+        harness.connect(server.port, { transports: ['websocket'] }),
       ]);
       expect(live).toEqual({ status: 200, body: 'Live' });
-      // Every client (direct WebSocket and polling upgrade) must resolve loopback rather than UNKNOWN
+      expect(ready).toEqual({ status: 200, body: 'Ready' });
+      expect(noSlashHandshake.status).toBe(200);
+      expect(noSlashHandshake.body).toContain('"sid"');
+      expect(malformedResp.startsWith('HTTP/1.1 400')).toBe(true);
+      expect(c1.io.engine.transport.name).toBe('websocket');
+      expect(c2.io.engine.transport.name).toBe('polling');
+
+      // Every client (direct WebSocket and polling) resolves loopback IP rather than UNKNOWN
       expect(logSpy.mock.calls).toEqual([
         ['New connection from 127.0.0.1'],
         ['New connection from 127.0.0.1'],
         ['New connection from 127.0.0.1'],
       ]);
-
-      if (c2.io.engine.transport.name !== 'websocket') {
-        await new Promise<void>((resolve) => {
-          c2.io.engine.once('upgrade', () => resolve());
-        });
-      }
-      expect(c2.io.engine.transport.name).toBe('websocket');
 
       // subscribeChannel -> joinChannel broadcast
       const c1JoinedRoom = waitForRoomJoin(server, 'snack-room');
@@ -237,10 +281,32 @@ describe('Snackpub server', () => {
         sender: 'device-1',
       });
 
-      // unsubscribeChannel -> leaveChannel broadcast
+      // unsubscribeChannel broadcasts leaveChannel and stops further delivery on that room
       const c1GotLeave = waitForEvent<{ channel: string; sender: string }>(c1, 'leaveChannel');
+      const c2JoinedSentinel = waitForRoomJoin(server, 'sentinel-room');
       c2.emit('unsubscribeChannel', { channel: 'snack-room', sender: 'device-2' });
-      expect(await c1GotLeave).toEqual({ channel: 'snack-room', sender: 'device-2' });
+      c2.emit('subscribeChannel', { channel: 'sentinel-room', sender: 'device-2' });
+      await Promise.all([
+        c1GotLeave.then((e) => expect(e).toEqual({ channel: 'snack-room', sender: 'device-2' })),
+        c2JoinedSentinel,
+      ]);
+
+      // Send to snack-room then sentinel-room on the same ordered socket to verify no leak without sleeping
+      const receivedAfterUnsub: string[] = [];
+      const sentinelDone = new Promise<void>((resolve) => {
+        const onMessage = (data: { channel: string }): void => {
+          receivedAfterUnsub.push(data.channel);
+          if (data.channel === 'sentinel-room') {
+            c2.off('message', onMessage);
+            resolve();
+          }
+        };
+        c2.on('message', onMessage);
+      });
+      c1.emit('message', { channel: 'snack-room', message: { dropped: true }, sender: 'device-1' });
+      c1.emit('message', { channel: 'sentinel-room', message: { done: true }, sender: 'device-1' });
+      await sentinelDone;
+      expect(receivedAfterUnsub).toEqual(['sentinel-room']);
 
       // disconnecting broadcasts leaveChannel for subscribed rooms, and unbound socket is a no-op
       const c2RejoinedRoom = waitForRoomJoin(server, 'snack-room');
@@ -256,10 +322,12 @@ describe('Snackpub server', () => {
       expect(await c2GotDisconnectLeave).toEqual({ channel: 'snack-room', sender: 'device-1' });
     } finally {
       logSpy.mockRestore();
+      await harness.cleanup();
     }
   });
 
   it('bridges rooms across servers via RedisAdapter, reflects Redis readiness, enforces rate limits, and shuts down when reconnect retries exhaust', async () => {
+    const harness = createHarness();
     const logSpy = spyOn(console, 'log').mockImplementation(() => {});
     try {
       const bus = new InMemoryRedisBus();
@@ -267,13 +335,13 @@ describe('Snackpub server', () => {
 
       const makeClient = (
         opts?: Parameters<NonNullable<SnackpubServerOptions['createRedisClient']>>[0],
-      ): RedisClientType => {
+      ): RedisClient => {
         if (typeof opts?.socket?.reconnectStrategy === 'function') {
           capturedReconnectStrategy = opts.socket.reconnectStrategy as (
             retries: number,
           ) => number | false;
         }
-        return new FakeRedisClient(bus) as unknown as RedisClientType;
+        return new FakeRedisClient(bus) as unknown as RedisClient;
       };
 
       const [serverA, serverB] = await Promise.all([
@@ -284,21 +352,22 @@ describe('Snackpub server', () => {
           redisURL: 'redis://in-memory.example:6379',
           redisReconnectMaxRetries: 2,
           redisReconnectRetryDelayMs: 50,
-          terminateDisconnectDelayMs: 5,
+          terminateDisconnectDelayMs: 1,
           createRedisClient: makeClient,
         }),
         startServerAsync({
           port: 0,
           host: '127.0.0.1',
           redisURL: 'redis://in-memory.example:6379',
-          createRedisClient: () => new FakeRedisClient(bus) as unknown as RedisClientType,
+          createRedisClient: () => new FakeRedisClient(bus) as unknown as RedisClient,
         }),
       ]);
-      activeServers.push(serverA, serverB);
+      harness.trackServer(serverA);
+      harness.trackServer(serverB);
 
       const [clientA, clientB] = await Promise.all([
-        connectClient(serverA.port, { extraHeaders: { 'cf-connecting-ip': '198.51.100.1' } }),
-        connectClient(serverB.port, { extraHeaders: { 'cf-connecting-ip': '198.51.100.2' } }),
+        harness.connect(serverA.port, { extraHeaders: { 'cf-connecting-ip': '198.51.100.1' } }),
+        harness.connect(serverB.port, { extraHeaders: { 'cf-connecting-ip': '198.51.100.2' } }),
       ]);
 
       // Cross-server pub/sub over RedisAdapter
@@ -325,14 +394,21 @@ describe('Snackpub server', () => {
         sender: 'dev-a',
       });
 
-      // Readiness endpoint tracks live Redis client state
+      // Readiness endpoint tracks both primary and subscription Redis clients
       const pubA = serverA.redisClients[0] as unknown as FakeRedisClient;
+      const subA = serverA.redisClients[1] as unknown as FakeRedisClient;
       pubA.isReady = false;
       expect(await httpGet(serverA.port, '/status/ready')).toEqual({
         status: 503,
         body: 'Unready',
       });
       pubA.isReady = true;
+      subA.isReady = false;
+      expect(await httpGet(serverA.port, '/status/ready')).toEqual({
+        status: 503,
+        body: 'Unready',
+      });
+      subA.isReady = true;
       expect(await httpGet(serverA.port, '/status/ready')).toEqual({ status: 200, body: 'Ready' });
 
       // Remote-address rate limit: attach listeners before connecting so an immediate terminate is never missed
@@ -340,7 +416,7 @@ describe('Snackpub server', () => {
       for (const bucket of [minuteBucket, minuteBucket + 1]) {
         bus.counts.set(`snackpub:rate:remoteAddr:198.51.100.9:${bucket}`, 30);
       }
-      const stubborn = createClientSocket(serverA.port, {
+      const stubborn = harness.createSocket(serverA.port, {
         extraHeaders: { 'cf-connecting-ip': '198.51.100.9' },
       });
       const [addrReason] = await new Promise<[string, string]>((resolve, reject) => {
@@ -364,7 +440,7 @@ describe('Snackpub server', () => {
       clientA.disconnect();
 
       // Fresh client for message rate limit so the prior terminate timer cannot race it
-      const msgClient = await connectClient(serverA.port, {
+      const msgClient = await harness.connect(serverA.port, {
         extraHeaders: { 'cf-connecting-ip': '198.51.100.3' },
       });
       const msgBucket = Math.floor(Date.now() / 1000 / 60);
@@ -381,7 +457,7 @@ describe('Snackpub server', () => {
       pubA.emit('reconnecting');
 
       // Subscribe a fresh client on serverA so shutdown verifies disconnecting/leaveChannel broadcasts before Redis quits
-      const shutdownClient = await connectClient(serverA.port, {
+      const shutdownClient = await harness.connect(serverA.port, {
         extraHeaders: { 'cf-connecting-ip': '198.51.100.4' },
       });
       const shutdownJoined = waitForRoomJoin(serverA, 'cross-server');
@@ -405,9 +481,10 @@ describe('Snackpub server', () => {
       await Promise.all([quitDone, serverA.closeAsync()]);
       expect(await bGotShutdownLeave).toEqual({ channel: 'cross-server', sender: 'dev-shutdown' });
       expect(pubA.quitCount).toBe(1);
-      expect((serverA.redisClients[1] as unknown as FakeRedisClient).quitCount).toBe(1);
+      expect(subA.quitCount).toBe(1);
     } finally {
       logSpy.mockRestore();
+      await harness.cleanup();
     }
   });
 });

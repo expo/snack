@@ -1,3 +1,20 @@
+export function handleHttpRequest(req: Request, url: URL, isReady: () => boolean): Response {
+  if (req.method !== 'GET' && req.method !== 'OPTIONS') {
+    return new Response(null, { status: 405 });
+  }
+
+  if (url.pathname === '/status/live') {
+    return new Response('Live', { status: 200 });
+  }
+
+  if (url.pathname === '/status/ready') {
+    const ready = isReady();
+    return new Response(ready ? 'Ready' : 'Unready', { status: ready ? 200 : 503 });
+  }
+
+  return new Response(null, { status: 404 });
+}
+
 export function getRemoteAddress(
   headers: Record<string, string | string[] | undefined>,
   fallbackAddress?: string,
