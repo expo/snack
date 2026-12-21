@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test';
-import type http from 'http';
+import type http from 'node:http';
 
 import { createHttpEndpointsListener } from '../HttpEndpoints';
 import type { NullableRedisClientType, RedisClientType } from '../types';

@@ -6,10 +6,6 @@ build:
   platforms: ['linux/amd64']
   artifacts:
     - image: us-central1-docker.pkg.dev/exponentjs/snack/snackpub
-      sync:
-        manual:
-        - src: src/**/*
-          dest: /snack/app
       docker:
         dockerfile: snackpub/Dockerfile
         buildArgs:
@@ -53,3 +49,12 @@ profiles:
     build:
       local:
         push: true
+  # Local development uses `yarn start`; drop manifests for `dev`/`debug` so neither command can
+  # apply or tear down staging resources against the active kube context.
+  - name: disable-local-dev-deploy
+    patches:
+      - op: remove
+        path: /manifests
+    activation:
+      - command: dev
+      - command: debug

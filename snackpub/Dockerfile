@@ -1,76 +1,40 @@
 ARG node_version
+ARG bun_image=oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 
-# --- Scoper - Remove unused workspaces for Snackager
-FROM node:${node_version}-alpine as scoper
+# --- Scoper - Prune the monorepo to snackpub's dependency graph
+FROM node:${node_version}-alpine AS scoper
 WORKDIR /app
 
-# Copy repository
 COPY . .
-# Prune repository and remove unused workspaces
 RUN apk --no-cache add jq && \
   yarn global add turbo@$(jq --raw-output '.devDependencies.turbo' package.json) && \
-  turbo prune --docker --scope=snackpub
+  turbo prune --docker --scope=snackpub && \
+  jq '.workspaces.packages = ["snackpub"]' /app/out/json/package.json > /app/out/json/package.json.tmp && \
+  mv /app/out/json/package.json.tmp /app/out/json/package.json && \
+  rm -rf /app/out/json/packages /app/out/full/snackpub/src/__tests__
 
 
-# --- Development - Prepare SnackPub for development
-FROM node:${node_version}-alpine as development
+# --- Deploy - Install only production dependencies for snackpub
+FROM node:${node_version}-alpine AS deploy
 WORKDIR /app
 
-# Copy "package.json"-only repository
 COPY --from=scoper /app/out/json .
 COPY --from=scoper /app/out/yarn.lock .
-# Install (system) dependencies
-RUN apk --no-cache --upgrade add bash busybox g++ make python3 && \
-  yarn install --frozen-lockfile --ignore-scripts
-
-# Copy "scoped" repository
-COPY --from=scoper /app/out/full .
-# Build SnackPub dependencies
-RUN yarn turbo build --filter "{./snackpub}^..."
-
-# Setup SnackPub for development
-WORKDIR /app/snackpub
-CMD ["yarn", "start"]
+RUN yarn install --frozen-lockfile --production --ignore-scripts
 
 
-# --- Deploy - Prepare SnackPub for production
-FROM node:${node_version}-alpine as deploy
+# --- Production - Run Snackpub directly on Bun
+FROM ${bun_image} AS production
 WORKDIR /app
 
-# Istall system dependencies
-RUN apk --no-cache --upgrade add \
-  bash \
-  busybox \
-  g++ \
-  make \
-  python3
-
-# Prepare environment variables
-ENV NODE_ENV "production"
+ENV NODE_ENV=production
 
 ARG DEPLOY_ENVIRONMENT
-ENV DEPLOY_ENVIRONMENT ${DEPLOY_ENVIRONMENT}
+ENV DEPLOY_ENVIRONMENT=${DEPLOY_ENVIRONMENT}
 
-# Copy built repository
-COPY --from=development /app .
-# Ensure SnackPub is build, has dependencies, and remove unnecessary dependencies from workspaces
-RUN yarn turbo build --filter "{./snackpub}..." && \
-  yarn install --frozen-lockfile --production  --ignore-scripts
+COPY --from=deploy /app/node_modules ./node_modules
+COPY --from=scoper /app/out/full/snackpub/package.json ./snackpub/package.json
+COPY --from=scoper /app/out/full/snackpub/src ./snackpub/src
 
-
-# --- Production - Run SnackPub in production
-FROM node:${node_version}-alpine
-WORKDIR /app
-
-# Prepare environment variables
-ENV NODE_ENV "production"
-
-ARG DEPLOY_ENVIRONMENT
-ENV DEPLOY_ENVIRONMENT ${DEPLOY_ENVIRONMENT}
-
-# Copy deployment-ready repository
-COPY --from=deploy /app .
-
-# Setup SnackPub for production
 WORKDIR /app/snackpub
-CMD ["node", "."]
+CMD ["bun", "--no-env-file", "src/index.ts"]

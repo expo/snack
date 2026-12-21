@@ -48,13 +48,7 @@
     },
     "snackpub#lint": {
       "outputs": [],
-      "inputs": [
-        "src/**/*.{ts,tsx,js,jsx}",
-        "package.json",
-        "tsconfig.json",
-        "tsconfig.build.json",
-        "bunfig.toml"
-      ]
+      "inputs": ["src/**/*.{ts,tsx,js,jsx}", "package.json", "tsconfig.json", "bunfig.toml"]
     },
     "snackpub#test": {
       "dependsOn": ["^build"],

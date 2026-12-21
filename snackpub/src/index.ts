@@ -1,6 +1,7 @@
-import assert from 'assert';
-import http from 'http';
-import type { AddressInfo } from 'net';
+import assert from 'node:assert';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import process from 'node:process';
 import { createClient } from 'redis';
 import { Server, Socket } from 'socket.io';
 
