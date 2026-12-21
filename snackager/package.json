@@ -6,12 +6,11 @@
   "scripts": {
     "start": "REDIS_ENVIRONMENT=staging scripts/dev.sh",
     "start:production": "REDIS_ENVIRONMENT=production scripts/dev.sh",
-    "debug": "kubectl.1.15 --context=minikube port-forward deploy/snackager 9229",
     "test": "bun test --no-env-file --parallel=2",
     "test:api": "bun run --cwd api test",
     "test:builder": "bun run --cwd builder test",
     "test:e2e": "bun test --no-env-file --isolate --config=./bunfig.e2e.toml --timeout 300000",
-    "bundle": "../node_modules/.bin/env-cmd -e test bun cli.ts",
+    "bundle": "NODE_ENV=test bun --no-env-file cli.ts",
     "lint": "bun run --cwd api lint && bun run --cwd builder lint && bun check && bun fmt --no-script --check && bun lint --no-script",
     "fmt": "bun fmt --no-script",
     "coverage": "bun --no-env-file scripts/branch-coverage.ts --run"

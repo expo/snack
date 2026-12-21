@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 
+set -euo pipefail
+
 environment=""
 
-while :; do
-  case "${1:-}" in
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     -h|--help)
       echo "Usage:"
-      echo "  port-forward-redis [-e environment] [-a application]"
+      echo "  port-forward-redis -e <staging|production>"
       echo
       echo "Options:"
-      echo "  -e, --environment=ENVIRONMENT  set the environment to which to open a tunnel:"
-      echo "                                 production, staging"
-      exit
+      echo "  -e, --environment ENVIRONMENT  target Redis environment (staging or production)"
+      exit 0
       ;;
     -e|--environment)
-      environment=$2
+      if [[ $# -lt 2 ]]; then
+        echo "Error: missing value for $1" >&2
+        exit 1
+      fi
+      environment="$2"
+      shift 2
+      ;;
+    --environment=*)
+      environment="${1#*=}"
       shift
       ;;
     -?*)
@@ -22,13 +31,13 @@ while :; do
       exit 1
       ;;
     *)
-      break
+      echo "Error: unexpected argument: $1" >&2
+      exit 1
+      ;;
   esac
-
-  shift
 done
 
-if [ -z "$environment" ]; then
+if [[ -z "$environment" ]]; then
   echo "Error: must specify an environment" >&2
   exit 1
 fi
@@ -47,5 +56,4 @@ case "$environment" in
     ;;
 esac
 
-gcloud compute ssh --zone us-central1-f memorystore-redis-proxy -- -N -L 6379:$snackager_cache_memorystore_ip:6379 &
-until nc -w 10 -z localhost 6379; do sleep 1; done
+exec gcloud compute ssh --zone us-central1-f memorystore-redis-proxy -- -o ExitOnForwardFailure=yes -N -L "6379:${snackager_cache_memorystore_ip}:6379"
