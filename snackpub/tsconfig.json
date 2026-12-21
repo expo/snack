@@ -1,9 +1,14 @@
 {
-  "extends": "@tsconfig/node16/tsconfig.json",
   "compilerOptions": {
-    "outDir": "./build",
-    "baseUrl": "./src",
+    "lib": ["es2024"],
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
     "allowJs": true,
+    "noEmit": true,
     "isolatedModules": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitAny": true,
@@ -12,9 +17,8 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "resolveJsonModule": true,
-    "moduleResolution": "node",
     "useUnknownInCatchVariables": false,
-    "types": ["node", "jest"]
+    "types": ["node", "bun-types/test"]
   },
   "include": ["src"]
 }

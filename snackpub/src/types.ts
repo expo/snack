@@ -13,7 +13,7 @@ export interface ClientToServerEvents {
   unsubscribeChannel: (data: { channel: string; sender: string }) => void;
 }
 
-export interface InterServerEvents {}
+export type InterServerEvents = Record<string, never>;
 
 export interface SocketData {
   deviceId: string;

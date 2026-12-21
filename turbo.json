@@ -46,6 +46,20 @@
       "dependsOn": ["^build"],
       "inputs": ["**/*.{ts,tsx,js,jsx}", "../shared/**/*.{ts,js}"]
     },
+    "snackpub#lint": {
+      "outputs": [],
+      "inputs": [
+        "src/**/*.{ts,tsx,js,jsx}",
+        "package.json",
+        "tsconfig.json",
+        "tsconfig.build.json",
+        "bunfig.toml"
+      ]
+    },
+    "snackpub#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{ts,tsx,js,jsx}", "package.json", "tsconfig.json", "bunfig.toml"]
+    },
     "@expo/web-snack#build": {
       "dependsOn": ["^build"],
       "outputs": [

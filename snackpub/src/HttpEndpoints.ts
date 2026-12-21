@@ -1,66 +1,31 @@
-import http from 'http';
+import type http from 'http';
 
-import { type NullableRedisClientType } from './types';
+import type { NullableRedisClientType } from './types';
 
 export function createHttpEndpointsListener(
-  requestHandlers: RequestHandler[],
+  redisClients: NullableRedisClientType[],
 ): http.RequestListener {
-  return async (req: http.IncomingMessage, res: http.ServerResponse) => {
-    for (const requestHandler of requestHandlers) {
-      const handled = await requestHandler.processAsync(req, res);
-      if (handled) {
-        return;
-      }
+  return (req: http.IncomingMessage, res: http.ServerResponse): void => {
+    if (req.method != null && req.method !== 'GET' && req.method !== 'OPTIONS') {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
+
+    if (req.url === '/status/live') {
+      res.writeHead(200);
+      res.end('Live');
+      return;
+    }
+
+    if (req.url === '/status/ready') {
+      const ready = redisClients.every((redisClient) => redisClient?.isReady ?? true);
+      res.writeHead(ready ? 200 : 503);
+      res.end(ready ? 'Ready' : 'Unready');
+      return;
     }
 
     res.writeHead(404);
     res.end();
   };
-}
-
-export interface RequestHandler {
-  processAsync(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean>;
-}
-
-export class ReadOnlyRequestsHandler implements RequestHandler {
-  async processAsync(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
-    if (req.method != null && !['GET', 'OPTIONS'].includes(req.method)) {
-      res.writeHead(405);
-      res.end();
-      return true;
-    }
-    return false;
-  }
-}
-
-export class LivenessRequestHandler implements RequestHandler {
-  async processAsync(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
-    if (req.url === '/status/live') {
-      res.writeHead(200);
-      res.end('Live');
-      return true;
-    }
-    return false;
-  }
-}
-
-export class ReadinessRequestHandler implements RequestHandler {
-  constructor(private readonly redisClients: NullableRedisClientType[]) {
-    this.redisClients = redisClients;
-  }
-
-  async processAsync(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
-    if (req.url === '/status/ready') {
-      const ready = this.redisClients.every((redisClient) => redisClient?.isReady ?? true);
-      if (ready) {
-        res.writeHead(200);
-        res.end('Ready');
-      } else {
-        res.writeHead(503);
-        res.end('Unready');
-      }
-      return true;
-    }
-    return false;
-  }
 }

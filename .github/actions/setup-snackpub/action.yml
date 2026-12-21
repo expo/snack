@@ -14,7 +14,11 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
         cache: yarn
-        cache-dependency-path: runtime/yarn.lock
+
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.5.0'
 
     - name: 📦 Install dependencies
       run: yarn install --frozen-lockfile --ignore-scripts

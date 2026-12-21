@@ -25,7 +25,6 @@ on:
       - .github/actions/setup-snackpub/**
       - .github/workflows/snackpub.yml
       - snackpub/**
-      - .eslint*
       - .prettier*
       - yarn.lock
       - turbo.json
@@ -36,7 +35,6 @@ on:
       - .github/actions/setup-snackpub/**
       - .github/workflows/snackpub.yml
       - snackpub/**
-      - .eslint*
       - .prettier*
       - yarn.lock
       - turbo.json
@@ -52,10 +50,13 @@ jobs:
         uses: ./.github/actions/setup-snackpub
 
       - name: 🚨 Lint snackpub
-        run: yarn lint --max-warnings 0
+        run: yarn lint
 
       - name: 🧪 Test snackpub
-        run: yarn test --ci --maxWorkers 1
+        run: yarn test
+
+      - name: 🛠 Build snackpub
+        run: yarn build
 
   build:
     if: ${{ github.event_name == 'pull_request' }}
