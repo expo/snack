@@ -6,7 +6,7 @@ spec:
   template:
     spec:
       nodeSelector:
-        cloud.google.com/gke-nodepool: snackager
+        pool: snackager
       tolerations:
       - key: dedicated
         value: snackager
