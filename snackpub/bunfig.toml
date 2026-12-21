@@ -1,0 +1,14 @@
+[test]
+root = "src"
+
+[lint]
+ignorePatterns = ["build/**"]
+
+[lint.rules]
+eqeqeq = ["warn", "smart"]
+"no-empty" = ["warn", { allowEmptyCatch = true }]
+"no-var" = "warn"
+"@typescript-eslint/no-explicit-any" = "off"
+
+[fmt]
+ignorePatterns = ["build/**", "k8s/**", "skaffold.yaml"]

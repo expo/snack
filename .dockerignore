@@ -7,6 +7,7 @@ snackager/build
 snackager/api/build
 snackager/builder/build
 snackager/coverage
+snackpub/build
 
 # git-crypt keys
 .git/

@@ -1,6 +1,4 @@
-import type { IncomingHttpHeaders, IncomingMessage } from 'http';
-
-type ValueOf<T> = T[keyof T];
+import type { IncomingMessage } from 'http';
 
 export function getRemoteAddress(req: IncomingMessage): string | undefined {
   return (
@@ -11,7 +9,7 @@ export function getRemoteAddress(req: IncomingMessage): string | undefined {
   );
 }
 
-function getFirstHeaderValue(headerValue: ValueOf<IncomingHttpHeaders>): string | undefined {
+function getFirstHeaderValue(headerValue: string | string[] | undefined): string | undefined {
   const firstValue = Array.isArray(headerValue) ? headerValue[0] : headerValue;
   return firstValue?.split(/\s*,\s*/, 1)[0];
 }
