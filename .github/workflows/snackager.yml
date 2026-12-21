@@ -139,7 +139,7 @@ jobs:
         run: |
           url="$(gcloud run services describe snackager-builder-staging --format='value(status.url)')"
           test -n "$url"
-          image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
+          image="$(jq -er '.builds[] | select(.imageName == "us-central1-docker.pkg.dev/exponentjs/snack/snackager-builder") | .tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
           gcloud run services update snackager-builder-staging \
             --image="$image" \
             --command=/app/snackager/build/builder/snackager-supervisor \
@@ -206,7 +206,7 @@ jobs:
         run: |
           url="$(gcloud run services describe snackager-builder-production --format='value(status.url)')"
           test -n "$url"
-          image="$(jq -er '.builds[0].tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
+          image="$(jq -er '.builds[] | select(.imageName == "us-central1-docker.pkg.dev/exponentjs/snack/snackager-builder") | .tag | sub(":[^:/@]+@"; "@") | select(test("@sha256:[a-f0-9]{64}$"))' snackager/build.json)"
           gcloud run services update snackager-builder-production \
             --image="$image" \
             --command=/app/snackager/build/builder/snackager-supervisor \

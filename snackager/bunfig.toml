@@ -1,10 +1,9 @@
 [test]
-root = "src"
 pathIgnorePatterns = ["**/__e2e__/**"]
-preload = ["./src/__tests__/coverage.ts", "./src/__tests__/setup.ts"]
+preload = ["./shared/__tests__/coverage.ts", "./shared/__tests__/setup.ts"]
 
 [lint]
-ignorePatterns = ["build/**", "coverage/**", "clones/**"]
+ignorePatterns = ["build/**", "api/build/**", "builder/build/**", "coverage/**", "clones/**"]
 
 [lint.rules]
 eqeqeq = ["warn", "smart"]
@@ -13,4 +12,4 @@ eqeqeq = ["warn", "smart"]
 "@typescript-eslint/no-explicit-any" = "off"
 
 [fmt]
-ignorePatterns = ["build/**", "coverage/**", "clones/**", "k8s/**", "structure-tests/**", "README.md"]
+ignorePatterns = ["build/**", "api/build/**", "builder/build/**", "coverage/**", "clones/**", "k8s/**", "structure-tests/**", "README.md"]

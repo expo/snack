@@ -9,7 +9,7 @@ Service to generate Expo Snack bundles from NPM packages. This is the API server
 Use `yarn bundle [package-spec]` to test bundling of a specific NPM package. This bypasses any caches and does not write any bundles to the S3 bucket.
 
 ```sh
-yarn bundle react-native-elements | ./node_modules/.bin/bunyan
+yarn bundle react-native-elements | ../node_modules/.bin/bunyan
 ```
 
 ## Run tests

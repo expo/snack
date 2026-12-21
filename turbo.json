@@ -18,6 +18,34 @@
         "build/**"
       ]
     },
+    "snackager-api#lint": {
+      "outputs": [],
+      "inputs": [
+        "src/**/*.{ts,tsx,js,jsx}",
+        "package.json",
+        "tsconfig.json",
+        "bunfig.toml",
+        "../shared/**/*.{ts,js}"
+      ]
+    },
+    "snackager-api#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["**/*.{ts,tsx,js,jsx}", "../shared/**/*.{ts,js}"]
+    },
+    "snackager-builder#lint": {
+      "outputs": [],
+      "inputs": [
+        "src/**/*.{ts,tsx,js,jsx}",
+        "package.json",
+        "tsconfig.json",
+        "bunfig.toml",
+        "../shared/**/*.{ts,js}"
+      ]
+    },
+    "snackager-builder#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["**/*.{ts,tsx,js,jsx}", "../shared/**/*.{ts,js}"]
+    },
     "@expo/web-snack#build": {
       "dependsOn": ["^build"],
       "outputs": [

@@ -1,16 +1,16 @@
 # Snackager rollout
 
-[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) use the same image, and the Snackager API sends every build to the Snackager builder. Both run on Bun: the API runs TypeScript directly from [Dockerfile](../snackager/Dockerfile), and the builder runs as compiled programs. Enable each release in staging first: record the digest, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous image and settings available for rollback.
+[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) deploy separate images built from the same commit, and the Snackager API sends every build to the Snackager builder. Both run on Bun: the API runs TypeScript directly from [snackager/api/Dockerfile](../snackager/api/Dockerfile), and the builder runs as compiled programs from [snackager/builder/Dockerfile](../snackager/builder/Dockerfile). Enable each release in staging first: record both image digests, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous images and settings available for rollback.
 
 | Release | Change | Check |
 |---|---|---|
 | 1 | Optionally set the Snackager builder module’s `noxcturnal_packages` for selected versioned handles. | Test the native addon on Linux x64 and compare behavior on every supported SDK. Check TSX, worklets, Router and codegen. |
 
-The Snackager builder does not yet cancel a stalled registry lookup or limit decoded package metadata, because the pinned `smolpm` canary lacks `signal` and `maxPackumentBytes`. When a release adds them, pin it and pass the build signal and a decoded metadata limit to [`createRegistry`](../snackager/src/builder/registry.ts). Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
+The Snackager builder does not yet cancel a stalled registry lookup or limit decoded package metadata, because the pinned `smolpm` canary lacks `signal` and `maxPackumentBytes`. When a release adds them, pin it and pass the build signal and a decoded metadata limit to [`createRegistry`](../snackager/builder/src/registry.ts). Verify that cancelling a stalled lookup closes the connection and an oversized response stops before parsing.
 
 ## Provisioning
 
-Use Atlantis for each Terraform change. Each deployment from the [Snack workflow](../.github/workflows/snackager.yml) deploys the image it builds to the Snackager builder in the same environment, then to the Snackager API. The workflow reads the Snackager builder’s URL from its Cloud Run service and sets it as the Snackager API’s `BUILDER_URL`.
+Use Atlantis for each Terraform change. Each deployment from the [Snack workflow](../.github/workflows/snackager.yml) builds both images, deploys the builder image (`snackager-builder`) to the Snackager builder in the same environment, then deploys the API image (`snackager`) to the Snackager API. The workflow reads the Snackager builder’s URL from its Cloud Run service and sets it as the Snackager API’s `BUILDER_URL`.
 
 1. In [terraform-iam](https://github.com/expo/terraform-iam), create the Snackager API and Snackager builder identities. Review the Atlantis deployer grants separately from runtime access. Check which principals inherit `run.routes.invoke` from the project or organization. An empty service policy still allows those callers.
 2. In [Universe](https://github.com/expo/universe/tree/main/infrastructure/general-central/production), create the `snackager` Kubernetes service account in each namespace on `general-central`. Check for [identical namespace and service account names](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity#identity_sameness) in other clusters sharing the workload identity pool.
@@ -25,4 +25,4 @@ After deploying the API to staging, check `/status`, `/version` and CORS through
 
 Check Redis and S3 with an uncached handle, concurrent requests and a subsequent hit. `bypassCache` refreshes only registry metadata. Include `graphql-tag@2.13.0`, `react-native-paper@5.15.5`, `mapbox-gl@3.37.0`, a subpath and the known `react-native-screens@4.26.2` failure.
 
-Compare decoded hashes for every release except the noxcturnal trial, which changes generated code. For the trial, use unpublished builds first, then a package-specific [cache version](../snackager/src/cache-busting.ts) so rollback can restore the previous Babel bundles.
+Compare decoded hashes for every release except the noxcturnal trial, which changes generated code. For the trial, use unpublished builds first, then a package-specific [cache version](../snackager/api/src/cache-busting.ts) so rollback can restore the previous Babel bundles.

@@ -1,7 +1,7 @@
 const { ListObjectVersionsCommand, PutObjectAclCommand } = require('@aws-sdk/client-s3');
 const process = require('node:process');
 
-const { createS3Client } = require('../src/external/createS3Client');
+const { createS3Client } = require('../api/src/external/createS3Client');
 
 async function privatizeGitImportCache(s3, bucket, apply = false, report = console.log) {
   let keyMarker;

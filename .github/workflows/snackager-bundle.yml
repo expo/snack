@@ -34,6 +34,6 @@ jobs:
           VERSION="${{ github.event.inputs.version }}"
           PLATFORMS="${{ github.event.inputs.platforms }}"
 
-          yarn bundle "$NAME@$VERSION?platforms=$PLATFORMS" | yarn bunyan --level DEBUG
+          yarn bundle "$NAME@$VERSION?platforms=$PLATFORMS" | ../node_modules/.bin/bunyan --level DEBUG
         env:
           NODE_OPTIONS: --openssl-legacy-provider
