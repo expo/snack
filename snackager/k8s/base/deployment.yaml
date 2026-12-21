@@ -78,6 +78,14 @@ spec:
                 # preStop >= drain timeout (60s) + NEG drain latency (~30s observed).
                 # See: https://cloud.google.com/kubernetes-engine/docs/troubleshooting/load-balancing#500-series-errors
                 command: ["sleep", "90"]
+          # Give cold Image Streaming starts on fresh nodes up to 60s before liveness checks begin
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /status
+              port: 3000
+            periodSeconds: 2
+            timeoutSeconds: 2
           livenessProbe:
             failureThreshold: 3
             httpGet:
