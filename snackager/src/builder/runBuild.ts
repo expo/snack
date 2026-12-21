@@ -22,14 +22,12 @@ export async function runBuild(job: BuildJob, registry?: Registry): Promise<Arti
   try {
     const files = await packageBundle({ ...job, installed });
     return Object.entries(files).flatMap(([platform, entries]) =>
-      Object.entries(entries).map(
-        ([path, body]): Artifact => ({
-          platform,
-          path,
-          body,
-          encoding: 'identity',
-        }),
-      ),
+      Object.entries(entries).map(([path, body]): Artifact => ({
+        platform,
+        path,
+        body,
+        encoding: 'identity',
+      })),
     );
   } finally {
     await installed.view.release();

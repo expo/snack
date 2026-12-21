@@ -38,6 +38,7 @@ describe('errors in JSON log records', () => {
     });
 
     const { error } = record({ error: failure });
+    expect(JSON.parse(written[0])).not.toHaveProperty('msg');
 
     expect(error).toMatchObject({
       name: 'UnbundleablePackageError',
@@ -116,6 +117,7 @@ describe('errors in JSON log records', () => {
     failure.stack = '    at build\n'.repeat(2_000);
 
     const { error } = record({ error: failure });
+    expect(JSON.parse(written[0])).not.toHaveProperty('msg');
 
     expect(error.message).toBe('x'.repeat(8192) + '… (11808 more characters)');
     expect(error.stack).toStartWith('    at build\n');

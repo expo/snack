@@ -18,6 +18,7 @@ it('rejects all requests while git imports are disabled', async () => {
 });
 
 // TODO: re-enable when git imports are enabled again, see `src/git.ts`
+// eslint-disable-next-line bun:test/no-disabled-tests
 describe.skip('/git request handler', () => {
   it.each([
     'http://github.com/expo/snack',

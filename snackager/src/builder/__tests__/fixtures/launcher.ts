@@ -60,7 +60,7 @@ function readFrame(): Buffer {
 
 function readExactly(size: number): Buffer {
   const buffer = Buffer.alloc(size);
-  for (let offset = 0; offset < size; ) {
+  for (let offset = 0; offset < size;) {
     const read = readSync(0, buffer, offset, size - offset, null);
     if (!read) {
       process.exit(3);

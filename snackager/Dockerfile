@@ -1,9 +1,8 @@
 ARG node_version
 ARG bun_image=oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
-FROM ${bun_image} AS bun
 
 # --- Scoper - Remove unused workspaces for Snackager
-FROM node:${node_version}-alpine as scoper
+FROM node:${node_version}-alpine AS scoper
 WORKDIR /app
 
 # Copy repository
@@ -14,19 +13,16 @@ RUN apk --no-cache add jq && \
   turbo prune --docker --scope=snack-modules-packager
 
 
-# --- Base - Prepare all environment variables for development/production
-FROM node:${node_version}-alpine as base
-
-# Enable Webpack 4 with newer Node versions
-ENV NODE_OPTIONS --openssl-legacy-provider
+# --- Base - Prepare build environment for workspace dependencies
+FROM node:${node_version}-alpine AS base
 
 # Prepare environment variables
 ARG APP_VERSION
-ENV APP_VERSION ${APP_VERSION}
+ENV APP_VERSION=${APP_VERSION}
 
 
 # --- Development - Prepare Snackager for development
-FROM base as development
+FROM base AS development
 WORKDIR /app
 
 # Copy "package.json"-only repository
@@ -45,39 +41,38 @@ WORKDIR /app/snackager
 CMD ["yarn", "start"]
 
 
-# --- Deploy - Prepare Snackager for production
-FROM base as deploy
+# --- Compile - Build AOT supervisor and sandboxed bundler with dev type definitions
+FROM ${bun_image} AS compile
+WORKDIR /app
+COPY --from=development /app .
+WORKDIR /app/snackager
+RUN scripts/compile-builder.sh
+
+
+# --- Deploy - Prune devDependencies for production
+FROM base AS deploy
 WORKDIR /app
 
 # Copy built repository
 COPY --from=development /app .
-# Ensure Snackager is build, has dependencies, and remove unnecessary dependencies from workspaces
-RUN yarn turbo build --filter "{./snackager}..." && \
-  yarn install --frozen-lockfile --production --ignore-scripts
+# Remove unnecessary devDependencies from workspaces
+RUN yarn install --frozen-lockfile --production --ignore-scripts
 
 
-# --- Runtime - Use the same built files for both API runtimes
-FROM base AS runtime
+# --- Production - Run Snackager API and compiled builder on Bun
+FROM ${bun_image} AS production
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
 WORKDIR /app
 
 # Git is not used in production
 RUN ! command -v git
 
-# Copy deployment-ready repository
+# Copy deployment-ready repository and compiled builder executables
 COPY --from=deploy /app .
+COPY --from=compile /app/snackager/build/builder /app/snackager/build/builder
 
 WORKDIR /app/snackager
 
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-# Compile the supervisor and sandboxed bundler at the path they run from, because a compiled
-# program keeps `__dirname` from compile time and the supervisor finds the bundler through it
-RUN scripts/compile-builder.sh
-
-FROM runtime AS bun-api
-ENV NODE_OPTIONS=""
 # Send unhandled rejections to Raven's uncaughtException handler before the API exits
-CMD ["bun", "--no-env-file", "--unhandled-rejections=throw", "build/index.js"]
-
-# --- Production - Run Snackager in production
-FROM runtime AS production
-CMD ["node", "--max-old-space-size-percentage=80", "--async-stack-traces", "."]
+CMD ["bun", "--no-env-file", "--unhandled-rejections=throw", "src/index.ts"]

@@ -55,8 +55,8 @@ it.each([
       destination === 'outside'
         ? outside
         : destination === "clone's parent"
-        ? path.resolve(dirname, '..')
-        : path.resolve(dirname + '-outside');
+          ? path.resolve(dirname, '..')
+          : path.resolve(dirname + '-outside');
     if (destination === 'sibling with clone prefix') {
       fs.mkdirSync(target);
       fs.copyFileSync(path.join(outside, 'package.json'), path.join(target, 'package.json'));

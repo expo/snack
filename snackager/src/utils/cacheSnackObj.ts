@@ -37,7 +37,7 @@ export async function cacheObj(snackObj: GitSnackObj, filename: string): Promise
     );
   } catch (e) {
     logger.error({ e, filename, bucket: config.s3.imports_bucket }, 'unable to upload file to s3');
-    throw new Error('CacheObj failure: ' + e.message);
+    throw new Error('CacheObj failure: ' + e.message, { cause: e });
   }
 }
 

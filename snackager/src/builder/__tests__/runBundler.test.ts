@@ -115,6 +115,24 @@ it('runs the bundler in a sandbox whose flags are literals apart from its name, 
   expect(deletes).toEqual([]);
 });
 
+it('finds snackager-bundler next to the compiled snackager-supervisor executable', async () => {
+  scenario = 'build';
+  const originalExecPath = Object.getOwnPropertyDescriptor(process, 'execPath')!;
+  let reloaded: typeof import('../runBundler');
+  Object.defineProperty(process, 'execPath', {
+    value: '/app/snackager/build/builder/snackager-supervisor',
+    configurable: true,
+  });
+  try {
+    delete require.cache[require.resolve('../runBundler')];
+    reloaded = require('../runBundler');
+  } finally {
+    Object.defineProperty(process, 'execPath', originalExecPath);
+  }
+  await reloaded.runBundler(job, new AbortController().signal);
+  expect(spawns[0][1].at(-1)).toBe('/app/snackager/build/builder/snackager-bundler');
+});
+
 it.each([
   {
     subject: 'a versioned package when NOXCTURNAL_PACKAGES is unset',

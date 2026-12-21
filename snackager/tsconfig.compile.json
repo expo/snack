@@ -4,6 +4,8 @@
     "module": "commonjs",
     "allowJs": true,
     "checkJs": false,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
     "skipLibCheck": true
   }
 }
