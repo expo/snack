@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { gunzipSync } from 'node:zlib';
@@ -20,8 +19,7 @@ export async function publishBundle(
       const key = `${handle}-${file.platform}/${file.path}`;
       if (local) {
         const filename = path.join(config.tmpdir, 'output', key);
-        await mkdir(path.dirname(filename), { recursive: true });
-        await writeFile(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
+        await Bun.write(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
       } else {
         await uploadFile(key, file.body, file.encoding);
       }
@@ -31,7 +29,7 @@ export async function publishBundle(
   for (const platform of platforms) {
     const prefix = handle + '-' + platform;
     if (local) {
-      await writeFile(path.join(config.tmpdir, 'output', prefix, '.done'), '');
+      await Bun.write(path.join(config.tmpdir, 'output', prefix, '.done'), '');
       continue;
     }
     if (latestHandle) {

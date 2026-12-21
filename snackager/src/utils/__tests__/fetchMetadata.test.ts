@@ -32,9 +32,11 @@ function memoryRedis(): {
   set: ReturnType<typeof mock>;
 } {
   const values = new Map<string, string>();
-  const set = mock((key: string, value: string) => values.set(key, value));
-  const get = (key: string, callback: (e: null, value: string | null) => void): void =>
-    callback(null, values.get(key) ?? null);
+  const set = mock(async (key: string, value: string) => {
+    values.set(key, value);
+    return 'OK';
+  });
+  const get = async (key: string): Promise<string | null> => values.get(key) ?? null;
   return { client: { get, set } as never, values, set };
 }
 
@@ -144,14 +146,14 @@ describe('fetchMetadata', () => {
     });
   });
 
-  it('asks the registry when Redis fails', async () => {
+  it('asks the registry when Redis get or set fails without rejecting', async () => {
     const fetch = spyOnFetch().mockResolvedValue(Response.json({ name: 'fixture', versions: {} }));
-    const set = mock();
-    const get = (_key: string, callback: (e: Error) => void): void =>
-      callback(new Error('Redis unavailable'));
+    const set = mock().mockRejectedValue(new Error('Redis write failed'));
+    const get = mock().mockRejectedValue(new Error('Redis unavailable'));
     expect(
       await fetchMetadata('fixture', { id: 'fixture', redisClient: { get, set } as never }),
     ).toEqual({ name: 'fixture', 'dist-tags': {}, versions: [] });
+    await settle();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledTimes(1);
   });
@@ -198,7 +200,7 @@ describe('fetchMetadata', () => {
   it('skips Redis when asked to bypass the cache', async () => {
     const registryAnswers = stalledRegistry();
     const get = mock();
-    const set = mock();
+    const set = mock().mockResolvedValue('OK');
     const fetched = fetchMetadata('fresh', {
       id: 'fresh',
       bypassCache: true,

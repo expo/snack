@@ -86,15 +86,15 @@ async function cached<T>(
   compute: () => Promise<T>,
 ): Promise<T> {
   if (redisClient && !bypassCache) {
-    const value = await new Promise<string | null>((resolve) =>
-      redisClient.get(key, (e, reply) => resolve(e ? null : reply)),
-    );
+    const value = await redisClient.get(key).catch(() => null);
     if (value) {
       return JSON.parse(value);
     }
   }
   const result = await compute();
-  redisClient?.set(key, JSON.stringify(result), 'EX', seconds);
+  void redisClient?.set(key, JSON.stringify(result), 'EX', seconds).catch((e) => {
+    logger.warn({ key, error: e }, 'failed to cache registry metadata in Redis');
+  });
   return result;
 }
 

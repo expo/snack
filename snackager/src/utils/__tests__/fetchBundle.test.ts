@@ -30,28 +30,24 @@ let recorded = 1;
 let records: unknown[][] = [];
 let checks = 0;
 
-// The first Redis script claims the build. The second records its result and takes 3 ms.
+// The pending script takes 1 key. The first 2-key script claims the build, and the second records
+// its result and takes 3 ms.
 const client = {
-  multi() {
-    checks++;
-    const chain = {
-      ttl: () => chain,
-      hget: () => chain,
-      exec: (callback: (e: null, replies: unknown[]) => void) =>
-        callback(null, pending ? [1800, 'pending'] : [-2, null]),
-    };
-    return chain;
-  },
-  eval(...args: unknown[]): void {
-    const callback = args.at(-1) as (e: Error | null, reply?: unknown) => void;
+  async send(_command: string, args: unknown[]): Promise<unknown> {
+    if (args[1] === 1) {
+      checks++;
+      return pending ? 1 : 0;
+    }
     if (!claimed) {
       claimed = true;
-      callback(null, [claim]);
-      return;
+      return [claim];
     }
     clock += 3;
-    records.push(args.slice(5, -1));
-    callback(recordFailure, recordFailure ? undefined : recorded);
+    records.push(args.slice(5));
+    if (recordFailure) {
+      throw recordFailure;
+    }
+    return recorded;
   },
 };
 mock.module('../../external/redis', () => ({ createRedisClient: () => client }));

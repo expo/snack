@@ -30,16 +30,12 @@ type BuildRequest = {
 // Keep the existing pending key across deployments. Other replicas may still be building the same
 // bundle while a new version rolls out. Ignore legacy entries without an expiry.
 export async function isBuildPending(client: RedisClient, statusKey: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    client
-      .multi()
-      .ttl(statusKey)
-      .hget(statusKey, 'type')
-      .exec((e, replies) => {
-        // Allow an S3 hit if Redis is unavailable. A miss still requires a successful claim.
-        resolve(!e && replies[0] >= 0 && replies[1] === 'pending');
-      });
-  });
+  try {
+    return (await client.send('EVAL', [IS_BUILD_PENDING, 1, statusKey])) === 1;
+  } catch {
+    // Allow an S3 hit if Redis is unavailable. A miss still requires a successful claim.
+    return false;
+  }
 }
 
 // Wait until no build of statusKey is pending, checking every second, or until the deadline (in
@@ -54,7 +50,7 @@ export async function waitForBuild(
     if (remaining <= 0) {
       return false;
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, remaining)));
+    await Bun.sleep(Math.min(1000, remaining));
   }
   return true;
 }
@@ -72,19 +68,16 @@ export async function startBuild(
     'snackager/buildFailure/' +
     JSON.stringify([appVersion, handle, sdkVersion, [...unavailable].sort()]);
   const owner = randomUUID();
-  const result = await new Promise<string[]>((resolve, reject) => {
-    client.eval(
-      START_BUILD,
-      2,
-      statusKey,
-      failureKey,
-      owner,
-      pendingSeconds,
-      rebuild ? '1' : '0',
-      process.env.DEBUG_LOCAL_FILES ? '1' : '0',
-      (e, reply) => (e ? reject(e) : resolve(reply)),
-    );
-  });
+  const result = (await client.send('EVAL', [
+    START_BUILD,
+    2,
+    statusKey,
+    failureKey,
+    owner,
+    pendingSeconds,
+    rebuild ? '1' : '0',
+    process.env.DEBUG_LOCAL_FILES ? '1' : '0',
+  ])) as string[];
   if (result[0] === 'pending') {
     return null;
   }
@@ -123,20 +116,18 @@ export async function finishBuild(
       : packageError
         ? 'retryable-error'
         : 'other-error';
-  return new Promise((resolve, reject) => {
-    client.eval(
-      FINISH_BUILD,
-      2,
-      statusKey,
-      failureKey,
-      owner,
-      error ? (cacheForDay ? packageFailureSeconds : retrySeconds) : 0,
-      packageError ? error.name : '',
-      error?.message ?? '',
-      // The script answers 0 when the build's claim expired or another build replaced it
-      (e, recorded) => (e ? reject(e) : resolve(recorded === 1 ? outcome : 'other-error')),
-    );
-  });
+  const recorded = await client.send('EVAL', [
+    FINISH_BUILD,
+    2,
+    statusKey,
+    failureKey,
+    owner,
+    error ? (cacheForDay ? packageFailureSeconds : retrySeconds) : 0,
+    packageError ? error.name : '',
+    error?.message ?? '',
+  ]);
+  // The script answers 0 when the build's claim expired or another build replaced it
+  return recorded === 1 ? outcome : 'other-error';
 }
 
 function cachedError(name: string, message: string): Error {
@@ -149,6 +140,11 @@ function cachedError(name: string, message: string): Error {
       return new CachedBuildError(message);
   }
 }
+
+const IS_BUILD_PENDING = `
+  local status = KEYS[1]
+  return redis.call('TTL', status) >= 0 and redis.call('HGET', status, 'type') == 'pending' and 1 or 0
+`;
 
 const START_BUILD = `
   local status, failure = KEYS[1], KEYS[2]
