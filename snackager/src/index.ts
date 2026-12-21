@@ -1,5 +1,6 @@
-import raven from 'raven';
-import nodeUtil from 'util';
+import * as Sentry from '@sentry/bun';
+import process from 'node:process';
+import nodeUtil from 'node:util';
 
 import createApp from './app';
 import config from './config';
@@ -23,12 +24,14 @@ export function start(): void {
   };
 
   if (config.sentry) {
-    raven
-      .config(config.sentry.dsn, {
-        environment: config.sentry.environment,
-        release: process.env.APP_VERSION,
-      })
-      .install();
+    Sentry.initWithoutDefaultIntegrations({
+      dsn: config.sentry.dsn,
+      environment: config.sentry.environment,
+      release: process.env.APP_VERSION,
+      enableRuntimeChannelInjection: false,
+      traceLifecycle: 'static',
+      integrations: [Sentry.onUncaughtExceptionIntegration()],
+    });
   }
 
   createApp().start();

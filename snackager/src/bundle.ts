@@ -1,5 +1,3 @@
-import querystring from 'node:querystring';
-
 import {
   CachedBuildError,
   PackageNotFoundError,
@@ -22,7 +20,7 @@ export default async function bundle(req: Request): Promise<Response> {
   let request: BundleRequest;
   try {
     const decodedPath = decodeURIComponent(url.pathname).replace(/^\/bundle/, '');
-    request = parseRequest(decodedPath + querystring.unescape(url.search));
+    request = parseRequest(decodedPath + url.search);
   } catch (e) {
     return new Response(e.message, { status: 400, headers: noStoreHeaders });
   }

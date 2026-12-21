@@ -74,5 +74,5 @@ COPY --from=compile /app/snackager/build/builder /app/snackager/build/builder
 
 WORKDIR /app/snackager
 
-# Send unhandled rejections to Raven's uncaughtException handler before the API exits
+# Send unhandled rejections to Sentry's uncaughtException handler before the API exits
 CMD ["bun", "--no-env-file", "--unhandled-rejections=throw", "src/index.ts"]

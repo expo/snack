@@ -29,9 +29,10 @@ afterAll(() => {
   server.stop(true);
 });
 
-it('loads the API entry point without webpack', () => {
+it('loads the API entry point without webpack or snack-sdk', () => {
   require('../index');
   expect(require.resolve('webpack') in require.cache).toBe(false);
+  expect(require.resolve('snack-sdk') in require.cache).toBe(false);
 });
 
 describe('/status', () => {

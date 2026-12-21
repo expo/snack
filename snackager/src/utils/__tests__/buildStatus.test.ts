@@ -19,7 +19,6 @@ const publishBundle = mock();
 mock.module('../publishBundle', () => ({ publishBundle }));
 mock.module('../fetchMetadata', () => ({ default: fetchMetadata, fetchManifest }));
 mock.module('../buildClient', () => ({ buildPackage }));
-mock.module('../../git', () => ({ default: mock() }));
 mock.module('../../external/aws', () => ({ s3: {} }));
 
 const port = process.env.SNACKAGER_TEST_REDIS_PORT;

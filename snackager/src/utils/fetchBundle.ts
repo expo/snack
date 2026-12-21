@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { UnsupportedSpecifierError } from 'smolpm';
 
@@ -124,12 +123,7 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
 
       if (process.env.DEBUG_LOCAL_FILES) {
         if (
-          await fs.promises
-            .access(path.join(config.tmpdir, 'output', `${handle}-${platform}/.done`))
-            .then(
-              () => true,
-              () => false,
-            )
+          await Bun.file(path.join(config.tmpdir, 'output', `${handle}-${platform}/.done`)).exists()
         ) {
           logger.info(
             { ...logMetadata, platform },

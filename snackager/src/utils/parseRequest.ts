@@ -1,4 +1,3 @@
-import querystring from 'node:querystring';
 import validate from 'validate-npm-package-name';
 
 import { getCoreExternals } from '../bundler/externals';
@@ -53,26 +52,28 @@ export default function parseRequest(url: string): BundleRequest {
     throw new Error(`Module '${qualified}' is not a valid package name`);
   }
 
-  const query = qs ? querystring.parse(qs) : null;
+  // Prefix `?` so URLSearchParams strips our delimiter rather than a second `?` from the query
+  const params = qs ? new URLSearchParams(`?${qs}`) : null;
   const deepQualified = `${qualified}${deep ? `/${deep}` : ''}`;
 
   if (getCoreExternals().includes(deepQualified)) {
     throw new Error(`Bundling core module '${deepQualified}' is prohibited`);
   }
 
-  if (query?.platforms !== undefined && typeof query.platforms !== 'string') {
+  const platformParams = params?.getAll('platforms') ?? [];
+  if (platformParams.length > 1) {
     throw new Error('Specify platforms once as a comma-separated list.');
   }
+  const platformsValue = platformParams[0];
   const supportedPlatforms = ['ios', 'android', 'web'];
   const requested = new Set(
-    query?.platforms ? query.platforms.split(',').filter(Boolean) : supportedPlatforms,
+    platformsValue ? platformsValue.split(',').filter(Boolean) : supportedPlatforms,
   );
   const platforms = supportedPlatforms.filter((platform) => requested.has(platform));
   if (!platforms.length || platforms.length !== requested.size) {
     throw new Error('Supported platforms are ios, android, and web.');
   }
 
-  const sdkVersion = query?.sdkVersion;
   return {
     qualified,
     scope,
@@ -81,11 +82,16 @@ export default function parseRequest(url: string): BundleRequest {
     deep,
     platforms,
     rebuild: Boolean(
-      query?.rebuild === 'true' &&
+      isSingleTrue(params, 'rebuild') &&
       (process.env.DEBUG_LOCAL_FILES || process.env.NODE_ENV === 'development'),
     ),
-    bypassMetadataCache: Boolean(query?.bypassCache === 'true'),
-    versionSnackager: Boolean(query?.version_snackager === 'true'),
-    sdkVersion: Array.isArray(sdkVersion) ? sdkVersion[0] : sdkVersion,
+    bypassMetadataCache: isSingleTrue(params, 'bypassCache'),
+    versionSnackager: isSingleTrue(params, 'version_snackager'),
+    sdkVersion: params?.get('sdkVersion') ?? undefined,
   };
+}
+
+function isSingleTrue(params: URLSearchParams | null, key: string): boolean {
+  const values = params?.getAll(key);
+  return values?.length === 1 && values[0] === 'true';
 }

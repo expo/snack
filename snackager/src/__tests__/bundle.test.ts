@@ -9,12 +9,9 @@ import {
 } from '../errors';
 
 const servePackage = mock();
-const captureException = mock();
+const reportError = mock();
 mock.module('../utils/servePackage', () => ({ default: servePackage }));
-mock.module('../config', () => ({
-  default: { sentry: { dsn: 'https://example.com', environment: 'staging' } },
-}));
-mock.module('raven', () => ({ default: { captureException } }));
+mock.module('../utils/reportError', () => ({ default: reportError }));
 
 const { default: bundle }: typeof import('../bundle') = require('../bundle');
 
@@ -22,7 +19,7 @@ beforeEach(() => {
   process.env = { ...process.env };
   delete process.env.DEBUG_LOCAL_FILES;
   servePackage.mockReset();
-  captureException.mockReset();
+  reportError.mockReset();
 });
 
 it.each([
@@ -50,7 +47,7 @@ it.each([
     const body = await response.text();
     expect(body).toContain(error.message);
     expect(body).toContain(hint);
-    expect(captureException).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
   },
 );
 
@@ -60,32 +57,30 @@ it('reports unexpected errors to Sentry with package and subpath tags, and skips
   expect(response.status).toBe(500);
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(await response.text()).toBe(failure.message);
-  expect(captureException).toHaveBeenCalledWith(
-    failure,
-    expect.objectContaining({
-      transaction: 'staging: serving fixture@1.0.0 for ios',
-      tags: { action: 'serve', package: 'fixture@1.0.0', platforms: 'ios' },
-      extra: { url: '/bundle/fixture@1.0.0?platforms=ios' },
-    }),
-  );
+  expect(reportError).toHaveBeenCalledWith(failure, {
+    action: 'serve',
+    package: 'fixture@1.0.0',
+    platforms: ['ios'],
+    extra: { url: '/bundle/fixture@1.0.0?platforms=ios' },
+  });
 
-  captureException.mockClear();
+  reportError.mockClear();
   servePackage.mockRejectedValueOnce(failure);
   await request('/bundle/fixture/lib/index@1.0.0?platforms=ios');
-  expect(captureException).toHaveBeenCalledWith(
-    failure,
-    expect.objectContaining({
-      tags: { action: 'serve', package: 'fixture/lib/index@1.0.0', platforms: 'ios' },
-    }),
-  );
+  expect(reportError).toHaveBeenCalledWith(failure, {
+    action: 'serve',
+    package: 'fixture/lib/index@1.0.0',
+    platforms: ['ios'],
+    extra: { url: '/bundle/fixture/lib/index@1.0.0?platforms=ios' },
+  });
 
-  captureException.mockClear();
+  reportError.mockClear();
   const replayed = new CachedBuildError('EPIPE: broken pipe, write');
   const replayedResponse = await requestWithFailure(replayed);
   expect(replayedResponse.status).toBe(500);
   expect(replayedResponse.headers.get('cache-control')).toBe('no-store');
   expect(await replayedResponse.text()).toBe(replayed.message);
-  expect(captureException).not.toHaveBeenCalled();
+  expect(reportError).not.toHaveBeenCalled();
 });
 
 it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds, including encoded scopes', async () => {

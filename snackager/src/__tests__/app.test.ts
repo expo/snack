@@ -10,10 +10,8 @@ import logger, { setLogLevel } from '../logger';
 const tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-app-'));
 const port = 4312;
 const bundle = mock();
-const git = mock();
 mock.module('../config', () => ({ default: { port, tmpdir } }));
 mock.module('../bundle', () => ({ default: bundle }));
-mock.module('../git', () => ({ default: git }));
 const { default: createApp }: typeof import('../app') = require('../app');
 
 beforeEach(() => {
@@ -23,8 +21,6 @@ beforeEach(() => {
   delete process.env.SNACKAGER_BUNDLER;
   bundle.mockReset();
   bundle.mockImplementation(async () => new Response('bundle'));
-  git.mockReset();
-  git.mockImplementation(async () => new Response('git'));
 });
 
 afterAll(() => {
@@ -63,8 +59,8 @@ it('routes /bundle/*, /git, /status, /version (with optional trailing slashes), 
 
   for (const gitPath of ['/git?repo=https://github.com/expo/snack', '/git/']) {
     const gitResponse = await request(gitPath);
-    expect(gitResponse.status).toBe(200);
-    expect(await gitResponse.text()).toBe('git');
+    expect(gitResponse.status).toBe(400);
+    expect(await gitResponse.text()).toBe('Git imports have been temporarily disabled.');
     expect(gitResponse.headers.get('cache-control')).toBeNull();
   }
 
