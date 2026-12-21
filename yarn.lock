@@ -2984,6 +2984,11 @@
   dependencies:
     tslib "^2.6.2"
 
+"@socket.io/bun-engine@^0.1.2":
+  version "0.1.2"
+  resolved "https://registry.yarnpkg.com/@socket.io/bun-engine/-/bun-engine-0.1.2.tgz#8455c1998c76066150c8ef1d2f6d0695cba356e2"
+  integrity sha512-rp0sDPtBBd/OS+6GXcL+QG2p3t54FCPQKqMQR2hMpL5FOyC4OAm97tTy9Haano+vnkRuwBmUAlhJeijw83/hmA==
+
 "@socket.io/component-emitter@~3.1.0":
   version "3.1.0"
   resolved "https://registry.yarnpkg.com/@socket.io/component-emitter/-/component-emitter-3.1.0.tgz#96116f2a912e0c02817345b3c10751069920d553"
