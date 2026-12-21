@@ -9,11 +9,10 @@ mock.module('../utils/convertRepoToSnack', () => ({ getGitSnackObj }));
 const { default: git, importAsync }: typeof import('../git') = require('../git');
 
 it('rejects all requests while git imports are disabled', async () => {
-  const res = { status: mock(), end: mock() };
   const repo = 'https://github.com/expo/snack.git';
-  await git({ url: `/git?${new URLSearchParams({ repo })}` } as any, res as any);
-  expect(res.status).toHaveBeenCalledWith(400);
-  expect(res.end).toHaveBeenCalledWith('Git imports have been temporarily disabled.');
+  const res = await git(new Request(`http://localhost/git?${new URLSearchParams({ repo })}`));
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe('Git imports have been temporarily disabled.');
   expect(getGitSnackObj).not.toHaveBeenCalled();
 });
 
@@ -29,17 +28,15 @@ describe.skip('/git request handler', () => {
     'https://',
     '',
   ])('rejects non-HTTPS repository %s before importing', async (repo) => {
-    const res = { status: mock(), end: mock() };
-    await git({ url: `/git?${new URLSearchParams({ repo })}` } as any, res as any);
-    expect(res.status).toHaveBeenCalledWith(400);
+    const res = await git(new Request(`http://localhost/git?${new URLSearchParams({ repo })}`));
+    expect(res.status).toBe(400);
     expect(getGitSnackObj).not.toHaveBeenCalled();
   });
 
   it('accepts an HTTPS GitHub repository', async () => {
     getGitSnackObj.mockRejectedValueOnce(new Error('stop after validation'));
-    const res = { status: mock(), end: mock() };
     const repo = 'https://github.com/expo/snack.git';
-    await git({ url: `/git?${new URLSearchParams({ repo })}` } as any, res as any);
+    await git(new Request(`http://localhost/git?${new URLSearchParams({ repo })}`));
     expect(getGitSnackObj).toHaveBeenCalledWith(repo, undefined, undefined, undefined, false);
   });
 
@@ -49,9 +46,10 @@ describe.skip('/git request handler', () => {
     'hash=a&hash=b',
     'subpath=a&subpath=b',
   ])('rejects invalid query parameters: %s', async (query) => {
-    const res = { status: mock(), end: mock() };
-    await git({ url: `/git?repo=https://github.com/expo/snack&${query}` } as any, res as any);
-    expect(res.status).toHaveBeenCalledWith(400);
+    const res = await git(
+      new Request(`http://localhost/git?repo=https://github.com/expo/snack&${query}`),
+    );
+    expect(res.status).toBe(400);
     expect(getGitSnackObj).not.toHaveBeenCalled();
   });
 });
