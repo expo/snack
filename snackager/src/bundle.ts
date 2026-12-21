@@ -1,4 +1,3 @@
-import { Request, Response } from 'express';
 import querystring from 'node:querystring';
 
 import {
@@ -12,41 +11,42 @@ import reportError from './utils/reportError';
 import servePackage from './utils/servePackage';
 
 // Let browsers and Cloudflare reuse a resolved answer for 10 seconds, which absorbs bursts of the
-// same request, and not serve it once it's older. Every other answer keeps the app's `no-store`:
-// `pending`, an answer to a request that bypassed the metadata cache or ran a rebuild, and errors.
+// same request, and not serve it once it's older. Every other answer keeps `no-store`: `pending`,
+// an answer to a request that bypassed the metadata cache or ran a rebuild, and errors.
 const resolvedCacheControl = 'public, max-age=10, must-revalidate';
+const noStoreHeaders = { 'Cache-Control': 'no-store' };
 
-export default async function bundle(req: Request, res: Response): Promise<void> {
+export default async function bundle(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const pathAndQuery = url.pathname + url.search;
   let request: BundleRequest;
   try {
-    request = parseRequest(querystring.unescape(req.url).replace(/^\/bundle/, ''));
+    const decodedPath = decodeURIComponent(url.pathname).replace(/^\/bundle/, '');
+    request = parseRequest(decodedPath + querystring.unescape(url.search));
   } catch (e) {
-    res.status(400);
-    res.end(e.message);
-    return;
+    return new Response(e.message, { status: 400, headers: noStoreHeaders });
   }
 
   try {
     const result = await servePackage(request);
-    if (!('pending' in result) && !request.rebuild && !request.bypassMetadataCache) {
-      res.setHeader('Cache-Control', resolvedCacheControl);
-    }
-    res.status(200);
-    res.end(JSON.stringify(result));
+    const cacheControl =
+      !('pending' in result) && !request.rebuild && !request.bypassMetadataCache
+        ? resolvedCacheControl
+        : 'no-store';
+    return Response.json(result, { headers: { 'Cache-Control': cacheControl } });
   } catch (e) {
     if (e instanceof PackageNotFoundError) {
-      res.status(404);
-      res.end(
+      return new Response(
         `${e.message}. The package name may be misspelled, the version may not exist, or the package may have been unpublished. Verify the package name and version on the npm registry.`,
+        { status: 404, headers: noStoreHeaders },
       );
     } else if (e instanceof UnbundleablePackageError) {
-      res.status(422);
-      res.end(
+      return new Response(
         `${e.message}. This package cannot be bundled for the Snack runtime. Try another version, or a different package that supports the target platforms.`,
+        { status: 422, headers: noStoreHeaders },
       );
     } else if (e instanceof UnsupportedVersionPackageError) {
-      res.status(422);
-      res.end(e.message);
+      return new Response(e.message, { status: 422, headers: noStoreHeaders });
     } else {
       // Skip a replayed build failure, which the request that ran the build reported
       if (!(e instanceof CachedBuildError)) {
@@ -54,11 +54,10 @@ export default async function bundle(req: Request, res: Response): Promise<void>
           action: 'serve',
           package: `${request.qualified}${request.deep ? `/${request.deep}` : ''}@${request.tag}`,
           platforms: request.platforms,
-          extra: { url: req.url },
+          extra: { url: pathAndQuery },
         });
       }
-      res.status(500);
-      res.end(e.message);
+      return new Response(e.message, { status: 500, headers: noStoreHeaders });
     }
   }
 }
