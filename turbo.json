@@ -18,15 +18,6 @@
         "build/**"
       ]
     },
-    "snack-modules-packager#build": {
-      "dependsOn": ["^build"],
-      "outputs": [
-        "build/**"
-      ],
-      "env": [
-        "APP_VERSION" // see: ./snackager/Dockerfile#L52
-      ]
-    },
     "@expo/web-snack#build": {
       "dependsOn": ["^build"],
       "outputs": [

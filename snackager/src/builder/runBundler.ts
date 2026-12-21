@@ -12,8 +12,14 @@ import type { BuildJob } from './runBuild';
 import { UnbundleablePackageError } from '../errors';
 
 export const sandbox = '/usr/local/gcp/bin/sandbox';
-// The compiled bundler, which shares the compiled supervisor's Bun build
-const bundler = path.join(__dirname, 'snackager-bundler');
+// The compiled bundler, which shares the compiled supervisor's Bun build. Find it next to the
+// executable when running as the compiled supervisor, and next to this module in tests.
+const bundler = path.join(
+  path.basename(process.execPath) === 'snackager-supervisor'
+    ? path.dirname(process.execPath)
+    : __dirname,
+  'snackager-bundler',
+);
 const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 
 // Leave time for cleanup before the API's 300-second idle timeout

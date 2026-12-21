@@ -1,6 +1,6 @@
 # Snackager rollout
 
-[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) use the same image, and the Snackager API sends every build to the Snackager builder. Both run on Bun: the API through the [`bun-api` Docker target](../snackager/Dockerfile) that [Skaffold](../snackager/skaffold.yaml) selects, the builder as compiled programs. Enable each release in staging first: record the digest, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous image and settings available for rollback.
+[The Snackager API and the Snackager builder](snackager-sandboxed-builds.md) use the same image, and the Snackager API sends every build to the Snackager builder. Both run on Bun: the API runs TypeScript directly from [Dockerfile](../snackager/Dockerfile), and the builder runs as compiled programs. Enable each release in staging first: record the digest, compare results with the packages under [Comparison](#comparison), then repeat in production. Keep the previous image and settings available for rollback.
 
 | Release | Change | Check |
 |---|---|---|

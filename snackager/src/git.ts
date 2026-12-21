@@ -68,7 +68,8 @@ export default async function git(req: Request, res: Response): Promise<void> {
 }
 
 export async function importAsync(options: Config): Promise<string> {
-  let { repo, subpath, branch, hash, noCache } = options;
+  const { repo, branch, hash, noCache } = options;
+  let { subpath } = options;
   if (subpath && subpath !== '/') {
     // remove leading and trailing forward slashes
     subpath = subpath.replace(/^\/+|\/+$/g, '');

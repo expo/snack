@@ -61,6 +61,21 @@ it('listens on the port PORT names, or on 3012 without it', () => {
   expect(loadConfig({ PORT: undefined }).port).toBe(3012);
 });
 
+it('falls back to noop config values when invoked through cli.ts, and requires them without argv[1]', () => {
+  const { argv, env } = process;
+  try {
+    process.argv = [argv[0], '/app/snackager/src/cli.ts'];
+    expect(loadConfig({ NODE_ENV: 'production', S3_BUCKET: undefined }).s3.bucket).toBe('noop');
+    process.argv = [argv[0]];
+    expect(() => loadConfig({ NODE_ENV: 'production', IMPORT_SERVER_URL: undefined })).toThrow(
+      "environment variable IMPORT_SERVER_URL isn't specified",
+    );
+  } finally {
+    process.argv = argv;
+    process.env = env;
+  }
+});
+
 // Evaluate the config module again in an environment with these variables changed
 function loadConfig(variables: NodeJS.ProcessEnv): typeof import('../config').default {
   process.env = { ...process.env, ...variables };

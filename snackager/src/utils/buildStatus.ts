@@ -119,10 +119,10 @@ export async function finishBuild(
   const outcome: BuildOutcome = !error
     ? 'built'
     : cacheForDay
-    ? 'package-error'
-    : packageError
-    ? 'retryable-error'
-    : 'other-error';
+      ? 'package-error'
+      : packageError
+        ? 'retryable-error'
+        : 'other-error';
   return new Promise((resolve, reject) => {
     client.eval(
       FINISH_BUILD,

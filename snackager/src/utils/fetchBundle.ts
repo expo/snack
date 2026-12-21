@@ -209,8 +209,8 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
         e instanceof UnsupportedSpecifierError
           ? new UnsupportedVersionPackageError(e.message)
           : e instanceof Error
-          ? e
-          : new Error(String(e));
+            ? e
+            : new Error(String(e));
       const isClientError =
         failure instanceof UnbundleablePackageError ||
         failure instanceof UnsupportedVersionPackageError;

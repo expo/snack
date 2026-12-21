@@ -194,7 +194,7 @@ async function generateFilesObj(dirname: string): Promise<GitSnackFiles> {
           formData.append('asset', fs.createReadStream(filePath), fileName);
           snackFiles[fileName] = {
             type: 'ASSET',
-            // @ts-ignore Argument of type 'FormData' is not assignable to parameter of type 'File | Blob | FormData'.
+            // @ts-expect-error Argument of type 'FormData' is not assignable to parameter of type 'File | Blob | FormData'.
             contents: await snack.uploadAssetAsync(formData),
           };
           return;

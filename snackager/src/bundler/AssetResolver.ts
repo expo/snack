@@ -32,7 +32,7 @@ export default class AssetResolver {
       .getHook('file')
       .tapAsync(
         'SnackagerAssetResolverPlugin',
-        (request: ResolveRequest, _context: any, callback: Function) => {
+        (request: ResolveRequest, _context: any, callback: (...args: any[]) => void) => {
           if (testPath.test(request.path)) {
             const requestPath = request.path;
             (resolver.fileSystem as typeof fs).readdir(

@@ -72,7 +72,8 @@ let logLevel = 0;
 
 class LogStream {
   write(record: any): boolean {
-    let { msg, pkg, ...recordToWrite } = record;
+    const { msg: originalMessage, pkg, ...recordToWrite } = record;
+    let msg = originalMessage;
     let { level } = record;
 
     // prepend the package name & version to the message
@@ -115,7 +116,7 @@ export default bunyan.createLogger({
   streams: [
     {
       type: 'raw',
-      // @ts-ignore TODO: check if we can make the logstream compatible with a writable stream
+      // @ts-expect-error TODO: check if we can make the logstream compatible with a writable stream
       stream: new LogStream(),
     },
   ],

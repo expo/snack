@@ -152,11 +152,11 @@ async function packageBundleUnsafe({
       // An install can change which export target resolves, so allow retries even for a failed entry
       entryRequest: fromExports
         ? undefined
-        : deep ??
+        : (deep ??
           getMainFields(platform)
             .map((field) => packageJson[field])
             .find((value) => typeof value === 'string' && value.length) ??
-          'index',
+          'index'),
       // The reanimated2 plugin scans the package for worklets and converts
       // them so they can be executed directly on the UI thread.
       // This is currently only done for the reanimated package itsself, but
@@ -395,7 +395,7 @@ async function bundleWithRetries(
                     );
                   }
                 } else if (nativeModules === null) {
-                  throw new Error('The SDK version lookup failed. Retry the build.');
+                  throw new Error('The SDK version lookup failed. Retry the build.', { cause: e });
                 } else if (nativeModules && Object.hasOwn(nativeModules, packageName)) {
                   version = nativeModules[packageName];
                 }

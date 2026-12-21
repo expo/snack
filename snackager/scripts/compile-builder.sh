@@ -7,13 +7,14 @@ compile() {
   bun compile "$@" --tsconfig-override=./tsconfig.compile.json
 }
 
-compile build/builder/supervisor.js --outfile build/builder/snackager-supervisor
+mkdir -p build/builder
+compile src/builder/supervisor.ts --outfile build/builder/snackager-supervisor
 
 # webpack and Babel resolve these modules by path at runtime.
-set -- build/builder/bundler.js build/bundler/assetLoader.js build/bundler/transformLoader.js
+set -- src/builder/bundler.ts src/bundler/assetLoader.ts src/bundler/transformLoader.ts
 for module in babel-loader @babel/preset-typescript @react-native/babel-preset \
   babel-plugin-syntax-hermes-parser @babel/plugin-transform-export-namespace-from \
   @babel/plugin-transform-runtime react-native-reanimated/plugin; do
-  set -- "$@" "$(node -p "require.resolve('$module', {paths: ['./build/bundler']})")"
+  set -- "$@" "$(bun -p "require.resolve('$module', {paths: ['./src/bundler']})")"
 done
 compile "$@" --outfile build/builder/snackager-bundler

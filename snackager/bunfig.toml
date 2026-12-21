@@ -2,3 +2,15 @@
 root = "src"
 pathIgnorePatterns = ["**/__e2e__/**"]
 preload = ["./src/__tests__/coverage.ts", "./src/__tests__/setup.ts"]
+
+[lint]
+ignorePatterns = ["build/**", "coverage/**", "clones/**"]
+
+[lint.rules]
+eqeqeq = ["warn", "smart"]
+"no-empty" = ["warn", { allowEmptyCatch = true }]
+"no-var" = "warn"
+"@typescript-eslint/no-explicit-any" = "off"
+
+[fmt]
+ignorePatterns = ["build/**", "coverage/**", "clones/**", "k8s/**", "structure-tests/**", "README.md"]

@@ -9,12 +9,10 @@ import { maxJobBytes, MiB, readFrames, type Frame, type Header } from '../protoc
 const smolpm: typeof import('smolpm') = require('smolpm');
 
 let lookUp: Registry['pkg'];
-const createRegistry = mock(
-  (_options: { url: string }): Registry => ({
-    pkg: (name, spec) => lookUp(name, spec),
-    tarball: () => Promise.reject(new Error('The supervisor downloads tarballs itself.')),
-  }),
-);
+const createRegistry = mock((_options: { url: string }): Registry => ({
+  pkg: (name, spec) => lookUp(name, spec),
+  tarball: () => Promise.reject(new Error('The supervisor downloads tarballs itself.')),
+}));
 mock.module('smolpm', () => ({ ...smolpm, createRegistry }));
 const { serveRegistry }: typeof import('../registry') = require('../registry');
 

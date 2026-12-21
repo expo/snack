@@ -26,7 +26,7 @@ type Config = {
 function env(varName: string, testValue?: string, variables = process.env): string {
   const envVar = variables[varName];
   if (!envVar) {
-    if (variables.NODE_ENV === 'test' || process.argv[1].endsWith('cli.js')) {
+    if (variables.NODE_ENV === 'test' || /cli\.[jt]s$/.test(process.argv[1] ?? '')) {
       return testValue ?? 'noop';
     }
     throw new Error(`environment variable ${varName} isn't specified`);
