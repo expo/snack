@@ -25,5 +25,5 @@ runs:
       shell: bash
 
     - name: 🛠 Build dependencies
-      run: yarn turbo build --filter '{./snackager}^...'
+      run: yarn turbo build --filter '{./snackager/*}^...'
       shell: bash

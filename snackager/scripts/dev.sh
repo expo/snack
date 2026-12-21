@@ -3,6 +3,7 @@
 set -eo pipefail
 
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+cd "$DIR/.."
 
 port_forward_redis() {
   # Port-forward Redis in a subshell and prefix its output to be more discernible
@@ -20,4 +21,4 @@ echo
 echo "${yellow}Starting the Snackager server${reset}"
 
 
-env-cmd -e development bun --inspect=9212 --watch src/index.ts | node_modules/.bin/bunyan --output simple
+../node_modules/.bin/env-cmd -e development bun --inspect=9212 --watch api/src/index.ts | ../node_modules/.bin/bunyan --output simple

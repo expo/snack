@@ -4,6 +4,9 @@
 # Compiled JavaScript
 packages/**/build
 snackager/build
+snackager/api/build
+snackager/builder/build
+snackager/coverage
 
 # git-crypt keys
 .git/

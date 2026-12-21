@@ -1,0 +1,512 @@
+import { beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import process from 'node:process';
+
+import { spyOnFetch } from '../../../../shared/__tests__/helpers/spyOnFetch';
+import getCachePrefix from '../../cache-busting';
+import config from '../../config';
+import {
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../../../../shared/errors';
+import logger from '../../../../shared/logger';
+import * as buildStatus from '../buildStatus';
+
+const buildPackage = mock();
+const publishBundle = mock();
+const reportError = mock();
+mock.module('../buildClient', () => ({ buildPackage }));
+mock.module('../publishBundle', () => ({ publishBundle }));
+mock.module('../reportError', () => ({ default: reportError }));
+
+// The time performance.now() reports. The build, its upload and the Redis write of its result each
+// advance it, so a build's duration is exact.
+let clock = 0;
+let pending = false;
+let claimed = false;
+let claim = 'started';
+let recordFailure: Error | null = null;
+let recorded = 1;
+let records: unknown[][] = [];
+let checks = 0;
+
+// The pending script takes 1 key. The first 2-key script claims the build, and the second records
+// its result and takes 3 ms.
+const client = {
+  async send(_command: string, args: unknown[]): Promise<unknown> {
+    if (args[1] === 1) {
+      checks++;
+      return pending ? 1 : 0;
+    }
+    if (!claimed) {
+      claimed = true;
+      return [claim];
+    }
+    clock += 3;
+    records.push(args.slice(5));
+    if (recordFailure) {
+      throw recordFailure;
+    }
+    return recorded;
+  },
+};
+mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
+const {
+  default: fetchBundle,
+  confirmedMarkers,
+}: typeof import('../fetchBundle') = require('../fetchBundle');
+
+beforeEach(() => {
+  confirmedMarkers.clear();
+});
+
+const name = 'fixture';
+const version = '1.0.0';
+
+function build(failure?: Error): () => Promise<never[]> {
+  return async () => {
+    clock += 100;
+    if (failure) {
+      throw failure;
+    }
+    return [];
+  };
+}
+
+function upload(failure?: Error): () => Promise<void> {
+  return async () => {
+    clock += 20;
+    if (failure) {
+      throw failure;
+    }
+  };
+}
+
+// Reset the Redis client: no build is pending, and the first script claims the build
+function resetRedis(): void {
+  pending = false;
+  claimed = false;
+  claim = 'started';
+  recordFailure = null;
+  recorded = 1;
+  records = [];
+  checks = 0;
+}
+
+describe('the log line that ends a build', () => {
+  beforeEach(() => {
+    clock = 1000;
+    resetRedis();
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
+    spyOnFetch().mockImplementation(async () => new Response(null, { status: 403 }));
+    spyOn(performance, 'now').mockImplementation(() => clock);
+  });
+
+  it.each([
+    {
+      when: 'when the package builds',
+      outcome: 'built',
+      durationMs: 123,
+      buildPackage: build(),
+      publishBundle: upload(),
+    },
+    {
+      when: 'when the package cannot be bundled',
+      outcome: 'package-error',
+      durationMs: 103,
+      buildPackage: build(new UnbundleablePackageError('Cannot resolve entry')),
+    },
+    {
+      when: 'for an unsupported dependency version',
+      outcome: 'package-error',
+      durationMs: 103,
+      buildPackage: build(
+        new UnsupportedVersionPackageError(
+          `Unsupported specifier "file:./local" for dependency in ${name}`,
+        ),
+      ),
+    },
+    {
+      when: 'when a dependency install fails',
+      outcome: 'retryable-error',
+      durationMs: 103,
+      buildPackage: build(
+        new UnbundleablePackageError('Registry unavailable', { retryable: true }),
+      ),
+    },
+    {
+      when: 'when the upload fails',
+      outcome: 'other-error',
+      durationMs: 123,
+      buildPackage: build(),
+      publishBundle: upload(new Error('Upload failed')),
+    },
+  ])('reports "$outcome" $when, timed until Redis records it', async (example) => {
+    buildPackage.mockImplementation(example.buildPackage);
+    publishBundle.mockImplementation(example.publishBundle ?? upload());
+    const info = spyOn(logger, 'info');
+
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(completions(info)).toEqual([
+      { outcome: example.outcome, durationMs: example.durationMs },
+    ]);
+  });
+
+  it('reports an unexpected build failure to Sentry with the package and its platforms', async () => {
+    const failure = new Error('EPIPE: broken pipe, write');
+    buildPackage.mockImplementation(build(failure));
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(reportError).toHaveBeenCalledWith(failure, {
+      action: 'build',
+      package: 'fixture@1.0.0',
+      platforms: ['ios'],
+      extra: expect.objectContaining({ handle: 'fixture@1.0.0' }),
+    });
+  });
+
+  it('leaves a package error out of Sentry', async () => {
+    buildPackage.mockImplementation(build(new UnbundleablePackageError('Cannot resolve entry')));
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('reports a built package as "other-error" when Redis fails to record it', async () => {
+    buildPackage.mockImplementation(build());
+    publishBundle.mockImplementation(upload());
+    recordFailure = new Error('Redis unavailable');
+    const info = spyOn(logger, 'info');
+
+    await expect(fetchBundle(options())).rejects.toThrow('Redis unavailable');
+    expect(completions(info)).toEqual([{ outcome: 'other-error', durationMs: 123 }]);
+  });
+
+  it('reports a built package as "other-error" when another build replaced its claim', async () => {
+    buildPackage.mockImplementation(build());
+    publishBundle.mockImplementation(upload());
+    recorded = 0;
+    const info = spyOn(logger, 'info');
+
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(completions(info)).toEqual([{ outcome: 'other-error', durationMs: 123 }]);
+  });
+
+  it('reports a package error as "retryable-error" when the image has no revision', async () => {
+    delete process.env.APP_VERSION;
+    buildPackage.mockImplementation(build(new UnbundleablePackageError('Cannot resolve entry')));
+    const info = spyOn(logger, 'info');
+
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(completions(info)).toEqual([{ outcome: 'retryable-error', durationMs: 103 }]);
+  });
+});
+
+function options(): Parameters<typeof fetchBundle>[0] {
+  return {
+    pkg: { name, version },
+    version,
+    platforms: ['ios'],
+    rebuild: false,
+    dependencies: {},
+    hash: `${name}@${version}`,
+    versionSnackager: false,
+    answerBy: clock + 50_000,
+  };
+}
+
+// The outcome and duration of each "done! cleaning up" line
+function completions(info: ReturnType<typeof spyOn>): unknown[] {
+  return info.mock.calls
+    .filter(([, message]) => message === 'done! cleaning up')
+    .map(([fields]) => {
+      const { outcome, durationMs } = fields as { outcome: string; durationMs: number };
+      return { outcome, durationMs };
+    });
+}
+
+describe('the S3 check for a built package', () => {
+  let fetch: ReturnType<typeof spyOnFetch>;
+
+  beforeEach(() => {
+    resetRedis();
+    fetch = spyOnFetch();
+    buildPackage.mockReset();
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
+  });
+
+  // What Node's fetch rejects with for a request that does not answer in time and for a refused
+  // connection
+  const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const refused = new TypeError('fetch failed', {
+    cause: Object.assign(new Error('connect ECONNREFUSED 52.219.0.1:443'), {
+      code: 'ECONNREFUSED',
+    }),
+  });
+  const answer = (status: number) => async () => new Response(null, { status });
+  const reject = (failure: unknown) => () => Promise.reject(failure);
+
+  it.each([
+    { description: 'does not answer in time', first: reject(timeout) },
+    { description: 'refuses the connection', first: reject(refused) },
+    { description: 'answers with a 5xx', first: answer(503) },
+  ])('asks again when S3 $description, and serves the built files', async ({ first }) => {
+    const timeoutSignal = spyOn(AbortSignal, 'timeout');
+    fetch.mockImplementationOnce(first).mockImplementationOnce(answer(200));
+
+    expect(await fetchBundle(options())).toMatchObject({
+      name,
+      version,
+      handle: `${name}@${version}`,
+    });
+    // A GET, which leaves the connection open, with a 3-second limit on each attempt
+    expect(fetch.mock.calls.map(([, init]) => init)).toEqual([
+      { signal: expect.any(AbortSignal) },
+      { signal: expect.any(AbortSignal) },
+    ]);
+    expect(timeoutSignal.mock.calls).toEqual([[3000], [3000]]);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      description: 'stalls',
+      failure: reject(timeout),
+      reason: 'aborted due to timeout',
+    },
+    {
+      description: 'refuses the connection',
+      failure: reject(refused),
+      reason: 'last: fetch failed: ECONNREFUSED',
+    },
+    {
+      description: 'cannot be found',
+      failure: reject(
+        new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND s3.example') }),
+      ),
+      reason: 'last: fetch failed: getaddrinfo ENOTFOUND s3.example',
+    },
+    { description: 'answers with a 5xx', failure: answer(500), reason: 'last: HTTP 500' },
+  ])(
+    'fails the request without building after S3 $description three times',
+    async ({ failure, reason }) => {
+      fetch.mockImplementation(failure);
+
+      await expect(fetchBundle(options())).rejects.toThrow(reason);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(buildPackage).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks S3 only once for a marker it has found', async () => {
+    fetch.mockImplementation(answer(200));
+    const answers = [await fetchBundle(options()), await fetchBundle(options())];
+
+    expect(answers).toEqual([expect.objectContaining({ name }), expect.objectContaining({ name })]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('asks S3 again for a marker it has not found', async () => {
+    fetch.mockImplementationOnce(answer(403)).mockImplementationOnce(answer(200));
+    buildPackage.mockImplementation(async () => []);
+    publishBundle.mockImplementation(async () => {});
+    resetRedis();
+    await fetchBundle(options());
+    resetRedis();
+
+    expect(await fetchBundle(options())).toMatchObject({ name });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a 403 as a platform that is not built yet, reading the body to free the connection', async () => {
+    const missing = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
+    fetch.mockImplementation(async () => missing);
+    buildPackage.mockImplementation(async () => []);
+    publishBundle.mockImplementation(async () => {});
+
+    expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(missing.bodyUsed).toBe(true);
+    expect(buildPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask again after an error other than a timeout or a failed connection', async () => {
+    const failure = new Error('Unexpected failure');
+    fetch.mockImplementation(reject(failure));
+
+    await expect(fetchBundle(options())).rejects.toBe(failure);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the build a request starts', () => {
+  let fetch: ReturnType<typeof spyOnFetch>;
+  const pendingAnswer = { name, version, pending: true as const };
+  const prefix = `snackager-${getCachePrefix('fixture/lib')}`;
+
+  beforeEach(() => {
+    clock = 1000;
+    resetRedis();
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
+    fetch = spyOnFetch().mockImplementation(async () => new Response(null, { status: 403 }));
+    spyOn(performance, 'now').mockImplementation(() => clock);
+    buildPackage.mockImplementation(build());
+    publishBundle.mockImplementation(upload());
+  });
+
+  // A request for the `lib` subpath of the package, with versioned handles
+  function subpathOptions(): Parameters<typeof fetchBundle>[0] {
+    return {
+      ...options(),
+      deep: 'lib',
+      dependencies: { react: '*', [name]: version },
+      hash: `${name}~lib@${version}`,
+      latestHash: `${name}~lib@latest`,
+      versionSnackager: true,
+    };
+  }
+
+  it('serves a subpath of a versioned package under its versioned handle, with the package as a peer dependency', async () => {
+    fetch.mockImplementation(async () => new Response(null, { status: 200 }));
+
+    expect(await fetchBundle(subpathOptions())).toEqual({
+      name: 'fixture/lib',
+      hash: 'fixture~lib@1.0.0',
+      handle: `${prefix}/fixture~lib@1.0.0`,
+      version,
+      dependencies: { react: '*', fixture: '1.0.0' },
+    });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `https://s3-${config.s3.region}.amazonaws.com/${config.s3.bucket}/${prefix}%2Ffixture~lib%401.0.0-ios/.done`,
+    ]);
+  });
+
+  it('builds a subpath of a versioned package and points its latest handle at the build', async () => {
+    expect(await fetchBundle(subpathOptions())).toEqual({ ...pendingAnswer, name: 'fixture/lib' });
+    expect(buildPackage).toHaveBeenCalledWith({
+      pkg: { name, version },
+      deep: 'lib',
+      externalDependencies: { react: '*', fixture: '1.0.0' },
+      base: `${config.cloudfront.url}/${prefix}%2Ffixture~lib%401.0.0`,
+      platforms: ['ios'],
+      nativeModules: undefined,
+      versioned: true,
+    });
+    expect(publishBundle).toHaveBeenCalledWith(
+      [],
+      `${prefix}/fixture~lib@1.0.0`,
+      `${prefix}/fixture~lib@latest`,
+    );
+  });
+
+  it('rebuilds every requested platform without asking S3, even while another build is pending', async () => {
+    pending = true;
+
+    expect(
+      await fetchBundle({ ...options(), platforms: ['ios', 'android'], rebuild: true }),
+    ).toEqual(pendingAnswer);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(buildPackage).toHaveBeenCalledWith(
+      expect.objectContaining({ platforms: ['ios', 'android'] }),
+    );
+  });
+
+  it('builds the platforms missing from the output directory with local files, without asking S3', async () => {
+    const { tmpdir } = config;
+    config.tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-fetch-'));
+    process.env.DEBUG_LOCAL_FILES = '1';
+    const markDone = (platform: string): void => {
+      const directory = path.join(config.tmpdir, 'output', `${name}@${version}-${platform}`);
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, '.done'), '');
+    };
+    try {
+      markDone('ios');
+      const request = { ...options(), platforms: ['ios', 'android'] };
+      expect(await fetchBundle(request)).toEqual(pendingAnswer);
+      expect(buildPackage).toHaveBeenCalledWith(
+        expect.objectContaining({ platforms: ['android'] }),
+      );
+
+      markDone('android');
+      expect(await fetchBundle(request)).toMatchObject({ handle: `${name}@${version}` });
+      expect(buildPackage).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(config.tmpdir, { recursive: true, force: true });
+      config.tmpdir = tmpdir;
+    }
+  });
+
+  it('answers pending at once when another request is building the package and the deadline has passed', async () => {
+    pending = true;
+    const info = spyOn(logger, 'info');
+
+    expect(await fetchBundle({ ...options(), answerBy: clock })).toEqual(pendingAnswer);
+    expect(info).toHaveBeenCalledWith(expect.anything(), 'bundling is still in progress');
+    expect(checks).toBe(1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('waits for a build another request claimed first and answers with its files', async () => {
+    claim = 'pending';
+    const built = Promise.withResolvers<boolean>();
+    const waiting = Promise.withResolvers<void>();
+    spyOn(buildStatus, 'waitForBuild').mockImplementationOnce(() => {
+      waiting.resolve();
+      return built.promise;
+    });
+
+    const response = fetchBundle(options());
+    await waiting.promise;
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockImplementation(async () => new Response(null, { status: 200 }));
+    built.resolve(true);
+    expect(await response).toMatchObject({
+      name,
+      version,
+      handle: `${name}@${version}`,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(buildPackage).not.toHaveBeenCalled();
+  });
+
+  it('records a thrown value that is not an error as a failure with its text', async () => {
+    buildPackage.mockRejectedValue('socket hang up');
+    const error = spyOn(logger, 'error').mockImplementation(() => true);
+
+    expect(await fetchBundle(options())).toEqual(pendingAnswer);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'socket hang up' }),
+      'unable to bundle, caching error: socket hang up',
+    );
+    expect(reportError).toHaveBeenCalledWith(
+      'socket hang up',
+      expect.objectContaining({ action: 'build' }),
+    );
+    // A failure kept for five minutes, with its message and no package error name
+    expect(records).toEqual([[300, '', 'socket hang up']]);
+  });
+
+  it('logs a result that Redis fails to record after the request was answered', async () => {
+    const built = Promise.withResolvers<never[]>();
+    buildPackage.mockImplementation(() => built.promise);
+    const lateFailure = Promise.withResolvers<unknown>();
+    spyOn(logger, 'error').mockImplementation((...args: unknown[]) => {
+      if (args[1] === 'could not record the build result') {
+        lateFailure.resolve(args[0]);
+      }
+      return true;
+    });
+
+    expect(await fetchBundle({ ...options(), answerBy: clock })).toEqual(pendingAnswer);
+    recordFailure = new Error('Redis unavailable');
+    built.resolve([]);
+    expect(await lateFailure.promise).toMatchObject({ error: recordFailure });
+  });
+});

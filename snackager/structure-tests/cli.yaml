@@ -3,9 +3,9 @@ schemaVersion: 2.0.0
 commandTests:
   - name: "lodash"
     command: bun
-    args: [ "src/cli.ts", "lodash" ]
+    args: [ "cli.ts", "lodash" ]
     expectedOutput: [ "ok!" ]
   - name: "native-base"
     command: bun
-    args: [ "src/cli.ts", "native-base" ]
+    args: [ "cli.ts", "native-base" ]
     expectedOutput: [ "ok!" ]

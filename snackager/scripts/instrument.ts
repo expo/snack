@@ -4,14 +4,24 @@ import { programVisitor } from 'istanbul-lib-instrument';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const sourceRoot = path.resolve(__dirname, '../src');
+export const snackagerRoot = path.resolve(__dirname, '..');
+export const sourceRoots = [
+  path.join(snackagerRoot, 'api', 'src'),
+  path.join(snackagerRoot, 'builder', 'src'),
+  path.join(snackagerRoot, 'shared'),
+];
+export const extraSourceFiles = [path.join(snackagerRoot, 'cli.ts')];
 
 export function isSource(filename: string): boolean {
-  const relative = filename.slice(sourceRoot.length);
-  return (
-    filename.startsWith(sourceRoot + path.sep) &&
-    !/[/\\]__(?:tests|fixtures|integration-tests|mocks|e2e)__[/\\]|\.d\.ts$/.test(relative)
-  );
+  if (extraSourceFiles.includes(filename)) {
+    return true;
+  }
+  const root = sourceRoots.find((candidate) => filename.startsWith(candidate + path.sep));
+  if (!root) {
+    return false;
+  }
+  const relative = filename.slice(root.length);
+  return !/[/\\]__(?:tests|fixtures|integration-tests|mocks|e2e)__[/\\]|\.d\.ts$/.test(relative);
 }
 
 export function instrument(filename: string): { code: string; coverage: FileCoverageData } {

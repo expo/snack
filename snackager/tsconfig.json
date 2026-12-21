@@ -15,7 +15,13 @@
     "noFallthroughCasesInSwitch": true,
     "resolveJsonModule": true,
     "useUnknownInCatchVariables": false,
+    "typeRoots": [
+      "./api/node_modules/@types",
+      "./builder/node_modules/@types",
+      "../node_modules/@types",
+      "../node_modules"
+    ],
     "types": ["node", "bun-types"]
   },
-  "include": ["./src"]
+  "include": ["./api/src", "./builder/src", "./shared", "./cli.ts", "./__tests__", "./__e2e__"]
 }

@@ -5,12 +5,14 @@ metadata:
 build:
   artifacts:
     - image: us-central1-docker.pkg.dev/exponentjs/snack/snackager
-      sync:
-        manual:
-          - src: src/**/*.js
-            dest: /app
       docker:
-        dockerfile: snackager/Dockerfile
+        dockerfile: snackager/api/Dockerfile
+        buildArgs:
+          node_version: 22.23.5
+          APP_VERSION: v{{.GITHUB_SHA}}
+    - image: us-central1-docker.pkg.dev/exponentjs/snack/snackager-builder
+      docker:
+        dockerfile: snackager/builder/Dockerfile
         buildArgs:
           node_version: 22.23.5
           APP_VERSION: v{{.GITHUB_SHA}}
@@ -36,19 +38,12 @@ profiles:
         push: true
     activation:
       - env: SKAFFOLD_PUSH_IMAGE=true
-  - name: development
-    deploy:
-      kustomize:
-        paths:
-          - snackager/k8s/development
-      kubeContext: minikube
+  # Local development uses `yarn start`; drop manifests for `dev`/`debug` so neither command can
+  # apply or tear down staging resources against the active kube context.
+  - name: disable-local-dev-deploy
+    patches:
+      - op: remove
+        path: /manifests
     activation:
       - command: dev
       - command: debug
-  - name: dev
-    patches:
-      - op: add
-        path: /build/artifacts/0/docker/target
-        value: dev
-    activation:
-      - command: dev

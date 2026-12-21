@@ -1,0 +1,15 @@
+[test]
+root = "src"
+preload = ["../shared/__tests__/coverage.ts", "../shared/__tests__/setup.ts"]
+
+[lint]
+ignorePatterns = ["build/**", "coverage/**"]
+
+[lint.rules]
+eqeqeq = ["warn", "smart"]
+"no-empty" = ["warn", { allowEmptyCatch = true }]
+"no-var" = "warn"
+"@typescript-eslint/no-explicit-any" = "off"
+
+[fmt]
+ignorePatterns = ["build/**", "coverage/**"]

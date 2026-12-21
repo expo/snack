@@ -1,0 +1,52 @@
+import path from 'node:path';
+import process from 'node:process';
+import { gunzipSync } from 'node:zlib';
+
+import addS3Redirect from './addS3Redirect';
+import uploadFile from './uploadFile';
+import type { Artifact } from '../../../shared/artifacts';
+import config from '../config';
+
+export async function publishBundle(
+  files: Artifact[],
+  handle: string,
+  latestHandle?: string | null,
+): Promise<void> {
+  const local = process.env.DEBUG_LOCAL_FILES;
+  const platforms = new Set(files.map((file) => file.platform));
+  await finishWrites(
+    files.map(async (file) => {
+      const key = `${handle}-${file.platform}/${file.path}`;
+      if (local) {
+        const filename = path.join(config.tmpdir, 'output', key);
+        await Bun.write(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
+      } else {
+        await uploadFile(key, file.body, file.encoding);
+      }
+    }),
+  );
+
+  for (const platform of platforms) {
+    const prefix = handle + '-' + platform;
+    if (local) {
+      await Bun.write(path.join(config.tmpdir, 'output', prefix, '.done'), '');
+      continue;
+    }
+    if (latestHandle) {
+      const latest = latestHandle + '-' + platform;
+      await addS3Redirect(latest + '/bundle.js', prefix + '/bundle.js');
+      await addS3Redirect(latest + '/.done', prefix + '/.done');
+    }
+    await uploadFile(prefix + '/.done', Buffer.alloc(0));
+  }
+}
+
+// Hold the Redis claim until all writes settle, even when one fails early.
+async function finishWrites(writes: Promise<void>[]): Promise<void> {
+  const results = await Promise.allSettled(writes);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      throw result.reason;
+    }
+  }
+}
