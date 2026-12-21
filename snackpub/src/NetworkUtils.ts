@@ -1,11 +1,12 @@
-import type { IncomingMessage } from 'node:http';
-
-export function getRemoteAddress(req: IncomingMessage): string | undefined {
+export function getRemoteAddress(
+  headers: Record<string, string | string[] | undefined>,
+  fallbackAddress?: string,
+): string | undefined {
   return (
-    getFirstHeaderValue(req.headers['cf-connecting-ip']) ??
-    getFirstHeaderValue(req.headers['x-real-ip']) ??
-    getFirstHeaderValue(req.headers['x-forwarded-for']) ??
-    req.socket.remoteAddress
+    getFirstHeaderValue(headers['cf-connecting-ip']) ??
+    getFirstHeaderValue(headers['x-real-ip']) ??
+    getFirstHeaderValue(headers['x-forwarded-for']) ??
+    fallbackAddress
   );
 }
 

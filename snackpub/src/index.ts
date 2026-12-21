@@ -1,12 +1,11 @@
+import { Server as Engine, type WebSocketData } from '@socket.io/bun-engine';
 import assert from 'node:assert';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import process from 'node:process';
 import { createClient } from 'redis';
 import { Server, Socket } from 'socket.io';
 
 import Env from './Env';
-import { createHttpEndpointsListener } from './HttpEndpoints';
+import { handleHttpRequest } from './HttpEndpoints';
 import { getRemoteAddress } from './NetworkUtils';
 import RateLimiter from './RateLimiter';
 import { bindRedisAdapterAsync } from './RedisAdapter';
@@ -37,7 +36,7 @@ export interface SnackpubServerOptions {
 }
 
 export interface SnackpubServer {
-  httpServer: http.Server;
+  server: Bun.Server<WebSocketData>;
   io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
   redisClients: NullableRedisClientType[];
   port: number;
@@ -62,18 +61,27 @@ export async function startServerAsync(
   }
 
   const redisClients: NullableRedisClientType[] = [null, null];
-  const httpServer = http.createServer(createHttpEndpointsListener(redisClients));
-  const io = new Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>(
-    httpServer,
-    {
-      serveClient: false,
-    },
-  );
+  const engine = new Engine({ path: '/socket.io/' });
+  const io = new Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>({
+    serveClient: false,
+  });
 
+  // Capture Bun's socket IP in fetch() before server.upgrade(req) detaches the request from its socket
+  const requestAddresses = new WeakMap<Request, string>();
+  const peerAddresses = new WeakMap<object, string>();
+  engine.on('connection', (conn, req) => {
+    const ip = requestAddresses.get(req);
+    if (ip) {
+      peerAddresses.set(conn.request, ip);
+    }
+  });
+  io.bind(engine);
+
+  let server: Bun.Server<WebSocketData> | null = null;
   let shutdownPromise: Promise<void> | null = null;
   const closeAsync = (): Promise<void> => {
     // Share one shutdown promise so concurrent signals and Redis failures close once
-    shutdownPromise ??= shutdownAsync(io, redisClients);
+    shutdownPromise ??= shutdownAsync(io, server, redisClients);
     return shutdownPromise;
   };
 
@@ -101,7 +109,8 @@ export async function startServerAsync(
   }
 
   io.on('connection', async (socket) => {
-    const remoteAddress = getRemoteAddress(socket.request) ?? 'UNKNOWN';
+    const remoteAddress =
+      getRemoteAddress(socket.request.headers, peerAddresses.get(socket.request)) ?? 'UNKNOWN';
     console.log(`New connection from ${remoteAddress}`);
 
     if (await rateLimiter?.hasExceededRemoteAddressRateAsync(remoteAddress)) {
@@ -154,26 +163,38 @@ export async function startServerAsync(
     });
   });
 
-  await listenAsync(httpServer, port, options.host);
-  const address = httpServer.address() as AddressInfo | null;
+  const engineHandler = engine.handler();
+  server = Bun.serve<WebSocketData>({
+    port,
+    hostname: options.host,
+    idleTimeout: engineHandler.idleTimeout,
+    maxRequestBodySize: engineHandler.maxRequestBodySize,
+    websocket: engineHandler.websocket,
+    fetch(req, bunServer) {
+      const url = URL.parse(req.url);
+      if (!url) {
+        return new Response(null, { status: 400 });
+      }
+      if (url.pathname === '/socket.io/' || url.pathname === '/socket.io') {
+        if (!url.searchParams.get('sid')) {
+          const ip = bunServer.requestIP(req)?.address;
+          if (ip) {
+            requestAddresses.set(req, ip);
+          }
+        }
+        return engine.handleRequest(req, bunServer);
+      }
+      return handleHttpRequest(req, url, redisClients);
+    },
+  });
 
   return {
-    httpServer,
+    server,
     io,
     redisClients,
-    port: address?.port ?? port,
+    port: server.port ?? port,
     closeAsync,
   };
-}
-
-function listenAsync(httpServer: http.Server, port: number, host?: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    httpServer.once('error', reject);
-    httpServer.listen(port, host, () => {
-      httpServer.off('error', reject);
-      resolve();
-    });
-  });
 }
 
 function registerShutdownHandlers(closeAsync: () => Promise<void>): void {
@@ -211,17 +232,15 @@ function registerRedisClientErrorHandlers(
 }
 
 async function shutdownAsync(
-  server: Server,
+  io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
+  server: Bun.Server<WebSocketData> | null,
   redisClients: NullableRedisClientType[],
 ): Promise<void> {
-  await new Promise<void>((resolve) => {
-    server.close((e) => {
-      if (e) {
-        console.error('Failed to close server', e);
-      }
-      resolve();
-    });
-  });
+  // io.close() synchronously disconnects Socket.IO clients (firing disconnecting/leaveChannel) and closes the engine
+  io.close();
+  if (server) {
+    await server.stop(true);
+  }
   await Promise.all(redisClients.map((redisClient) => redisClient?.quit()));
 }
 

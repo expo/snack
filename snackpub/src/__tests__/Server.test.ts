@@ -203,6 +203,12 @@ describe('Snackpub server', () => {
         connectClient(server.port, { transports: ['websocket'] }),
       ]);
       expect(live).toEqual({ status: 200, body: 'Live' });
+      // Every client (direct WebSocket and polling upgrade) must resolve loopback rather than UNKNOWN
+      expect(logSpy.mock.calls).toEqual([
+        ['New connection from 127.0.0.1'],
+        ['New connection from 127.0.0.1'],
+        ['New connection from 127.0.0.1'],
+      ]);
 
       if (c2.io.engine.transport.name !== 'websocket') {
         await new Promise<void>((resolve) => {
@@ -374,6 +380,18 @@ describe('Snackpub server', () => {
       pubA.emit('error', new Error('transient'));
       pubA.emit('reconnecting');
 
+      // Subscribe a fresh client on serverA so shutdown verifies disconnecting/leaveChannel broadcasts before Redis quits
+      const shutdownClient = await connectClient(serverA.port, {
+        extraHeaders: { 'cf-connecting-ip': '198.51.100.4' },
+      });
+      const shutdownJoined = waitForRoomJoin(serverA, 'cross-server');
+      shutdownClient.emit('subscribeChannel', { channel: 'cross-server', sender: 'dev-shutdown' });
+      await shutdownJoined;
+      const bGotShutdownLeave = waitForEvent<{ channel: string; sender: string }>(
+        clientB,
+        'leaveChannel',
+      );
+
       // Reconnect strategy returns delay below max retries, then false + idempotent shutdown at limit
       expect(capturedReconnectStrategy?.(1)).toBe(50);
       const quitDone = new Promise<void>((resolve) => {
@@ -385,6 +403,7 @@ describe('Snackpub server', () => {
       });
       expect(capturedReconnectStrategy?.(2)).toBe(false);
       await Promise.all([quitDone, serverA.closeAsync()]);
+      expect(await bGotShutdownLeave).toEqual({ channel: 'cross-server', sender: 'dev-shutdown' });
       expect(pubA.quitCount).toBe(1);
       expect((serverA.redisClients[1] as unknown as FakeRedisClient).quitCount).toBe(1);
     } finally {
