@@ -1,77 +1,83 @@
-import type { RedisClientType } from './types';
+import type { createClient } from 'redis';
 
-interface RateLimiterOptions {
+export type RedisClient = ReturnType<typeof createClient>;
+
+export interface RateLimitWindow {
   maxOperations: number;
   intervalSeconds: number;
 }
 
 export default class RateLimiter {
-  constructor(private readonly redisClient: RedisClientType) {}
+  constructor(private readonly redisClient: RedisClient) {}
 
   public hasExceededRemoteAddressRateAsync(
     remoteAddress: string,
-    options: RateLimiterOptions = { maxOperations: 30, intervalSeconds: 60 },
+    options: RateLimitWindow = { maxOperations: 30, intervalSeconds: 60 },
   ): Promise<boolean> {
-    return this.hasExceededKeyAsync(remoteAddress, `remoteAddr:${remoteAddress}`, options);
+    return this.hasExceededLimitsAsync(remoteAddress, [
+      { key: `remoteAddr:${remoteAddress}`, options },
+    ]);
   }
 
-  public async hasExceededMessagesRateAsync(
+  public hasExceededMessagesRateAsync(
     remoteAddress: string,
     socketId: string,
     options?: {
-      dosPrevention?: RateLimiterOptions;
-      fairUsage?: RateLimiterOptions;
+      dosPrevention?: RateLimitWindow;
+      fairUsage?: RateLimitWindow;
     },
   ): Promise<boolean> {
-    const optsDosPrevention = options?.dosPrevention ?? { maxOperations: 600, intervalSeconds: 1 };
-    const optsFairUsage = options?.fairUsage ?? { maxOperations: 6000, intervalSeconds: 60 };
-
-    const results = await Promise.all([
-      this.hasExceededKeyAsync(
-        remoteAddress,
-        `messagesDosPrevention:${socketId}`,
-        optsDosPrevention,
-      ),
-      this.hasExceededKeyAsync(remoteAddress, `messagesFairUsage:${socketId}`, optsFairUsage),
+    return this.hasExceededLimitsAsync(remoteAddress, [
+      {
+        key: `messagesDosPrevention:${socketId}`,
+        options: options?.dosPrevention ?? { maxOperations: 600, intervalSeconds: 1 },
+      },
+      {
+        key: `messagesFairUsage:${socketId}`,
+        options: options?.fairUsage ?? { maxOperations: 6000, intervalSeconds: 60 },
+      },
     ]);
-
-    return results.some(Boolean);
   }
 
   public hasExceededChannelsRateAsync(
     remoteAddress: string,
     socketId: string,
-    options: RateLimiterOptions = { maxOperations: 30, intervalSeconds: 60 },
+    options: RateLimitWindow = { maxOperations: 30, intervalSeconds: 60 },
   ): Promise<boolean> {
-    return this.hasExceededKeyAsync(remoteAddress, `channels:${socketId}`, options);
+    return this.hasExceededLimitsAsync(remoteAddress, [{ key: `channels:${socketId}`, options }]);
   }
 
-  private async hasExceededKeyAsync(
+  private async hasExceededLimitsAsync(
     remoteAddress: string,
-    key: string,
-    options: RateLimiterOptions,
+    checks: { key: string; options: RateLimitWindow }[],
   ): Promise<boolean> {
-    const { intervalSeconds } = options;
-    const redisKey = this.createRedisKey(key, intervalSeconds);
-    const [operations] = await this.redisClient
-      .multi()
-      .incr(redisKey)
-      .expire(redisKey, intervalSeconds)
-      .exec();
+    const multi = this.redisClient.multi();
+    const entries = checks.map(({ key, options }) => {
+      const redisKey = createRedisKey(key, options.intervalSeconds);
+      multi.incr(redisKey).expire(redisKey, options.intervalSeconds);
+      return { redisKey, maxOperations: options.maxOperations };
+    });
 
-    const operationsInt = parseInt(operations?.toString() ?? '0', 10);
-    if (operationsInt === options.maxOperations + 1) {
-      // Log only once when crossing the limit
-      console.log(
-        `[RateLimiter] exceeding limits - remoteAddress[${remoteAddress}] redisKey[${redisKey}]`,
-      );
+    const replies = await multi.exec();
+    let exceeded = false;
+    for (let i = 0; i < entries.length; i++) {
+      const count = parseInt(replies[i * 2]?.toString() ?? '0', 10);
+      if (count === entries[i].maxOperations + 1) {
+        // Log only once when crossing the limit
+        console.log(
+          `[RateLimiter] exceeding limits - remoteAddress[${remoteAddress}] redisKey[${entries[i].redisKey}]`,
+        );
+      }
+      if (count > entries[i].maxOperations) {
+        exceeded = true;
+      }
     }
-    return operationsInt > options.maxOperations;
+    return exceeded;
   }
+}
 
-  private createRedisKey(key: string, intervalSeconds: number): string {
-    // Fixed-window bucket so hits do not extend the expiration window
-    const intervalIndex = Math.floor(Date.now() / 1000 / intervalSeconds);
-    return `snackpub:rate:${key}:${intervalIndex}`;
-  }
+function createRedisKey(key: string, intervalSeconds: number): string {
+  // Fixed-window bucket so hits do not extend the expiration window
+  const intervalIndex = Math.floor(Date.now() / 1000 / intervalSeconds);
+  return `snackpub:rate:${key}:${intervalIndex}`;
 }

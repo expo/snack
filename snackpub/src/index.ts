@@ -1,28 +1,49 @@
 import { Server as Engine, type WebSocketData } from '@socket.io/bun-engine';
+import { createAdapter } from '@socket.io/redis-adapter';
 import assert from 'node:assert';
 import process from 'node:process';
 import { createClient } from 'redis';
 import { Server, Socket } from 'socket.io';
 
-import Env from './Env';
-import { handleHttpRequest } from './HttpEndpoints';
-import { getRemoteAddress } from './NetworkUtils';
-import RateLimiter from './RateLimiter';
-import { bindRedisAdapterAsync } from './RedisAdapter';
-import type {
-  ClientToServerEvents,
-  InterServerEvents,
-  NullableRedisClientType,
-  RedisClientType,
-  ServerToClientEvents,
-  SocketData,
-} from './types';
+import { getRemoteAddress, handleHttpRequest } from './http';
+import RateLimiter, { type RedisClient } from './RateLimiter';
 
 const debug = require('debug')('snackpub');
 
+const DEFAULT_PORT = 3013;
 const REDIS_RECONNECT_MAX_RETRIES = 60;
 const REDIS_RECONNECT_RETRY_DELAY_MS = 1000;
 const TERMINATE_DISCONNECT_DELAY_MS = 3000;
+
+export interface ServerToClientEvents {
+  message: (data: { channel: string; message: object; sender: string }) => void;
+  joinChannel: (data: { channel: string; sender: string }) => void;
+  leaveChannel: (data: { channel: string; sender: string }) => void;
+  terminate: (reason: string) => void;
+}
+
+export interface ClientToServerEvents {
+  message: (data: { channel: string; message: object; sender: string }) => void;
+  subscribeChannel: (data: { channel: string; sender: string }) => void;
+  unsubscribeChannel: (data: { channel: string; sender: string }) => void;
+}
+
+export interface SocketData {
+  deviceId: string;
+}
+
+type SnackpubIO = Server<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  SocketData
+>;
+type SnackpubSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  SocketData
+>;
 
 export interface SnackpubServerOptions {
   port?: number;
@@ -32,13 +53,13 @@ export interface SnackpubServerOptions {
   redisReconnectMaxRetries?: number;
   redisReconnectRetryDelayMs?: number;
   terminateDisconnectDelayMs?: number;
-  createRedisClient?: (options: Parameters<typeof createClient>[0]) => RedisClientType;
+  createRedisClient?: (options: Parameters<typeof createClient>[0]) => RedisClient;
 }
 
 export interface SnackpubServer {
   server: Bun.Server<WebSocketData>;
-  io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
-  redisClients: NullableRedisClientType[];
+  io: SnackpubIO;
+  redisClients: RedisClient[];
   port: number;
   closeAsync: () => Promise<void>;
 }
@@ -46,9 +67,8 @@ export interface SnackpubServer {
 export async function startServerAsync(
   options: SnackpubServerOptions = {},
 ): Promise<SnackpubServer> {
-  const port = options.port ?? Env.port;
+  const port = options.port ?? DEFAULT_PORT;
   const redisURL = options.redisURL;
-  const nodeEnv = options.nodeEnv;
   const redisReconnectMaxRetries = options.redisReconnectMaxRetries ?? REDIS_RECONNECT_MAX_RETRIES;
   const redisReconnectRetryDelayMs =
     options.redisReconnectRetryDelayMs ?? REDIS_RECONNECT_RETRY_DELAY_MS;
@@ -56,15 +76,13 @@ export async function startServerAsync(
     options.terminateDisconnectDelayMs ?? TERMINATE_DISCONNECT_DELAY_MS;
   const createRedisClient = options.createRedisClient ?? createClient;
 
-  if (nodeEnv === 'production') {
+  if (options.nodeEnv === 'production') {
     assert(redisURL, 'Redis must be configured');
   }
 
-  const redisClients: NullableRedisClientType[] = [null, null];
+  const redisClients: RedisClient[] = [];
   const engine = new Engine({ path: '/socket.io/' });
-  const io = new Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>({
-    serveClient: false,
-  });
+  const io: SnackpubIO = new Server({ serveClient: false });
 
   // Capture Bun's socket IP in fetch() before server.upgrade(req) detaches the request from its socket
   const requestAddresses = new WeakMap<Request, string>();
@@ -101,9 +119,12 @@ export async function startServerAsync(
     });
     await redisClient.connect();
 
-    const redisSubscriptionClient = await bindRedisAdapterAsync(io, redisClient);
-    redisClients[0] = redisClient;
-    redisClients[1] = redisSubscriptionClient;
+    const redisSubscriptionClient = redisClient.duplicate();
+    await redisSubscriptionClient.connect();
+    io.adapter(createAdapter(redisClient, redisSubscriptionClient, { key: 'snackpub' }));
+    console.log('[RedisAdapter] Using redis adapter.');
+
+    redisClients.push(redisClient, redisSubscriptionClient);
     rateLimiter = new RateLimiter(redisClient);
     registerRedisClientErrorHandlers(redisClients, redisURL, redisReconnectRetryDelayMs);
   }
@@ -164,6 +185,7 @@ export async function startServerAsync(
   });
 
   const engineHandler = engine.handler();
+  const isReady = (): boolean => redisClients.every((client) => client.isReady);
   server = Bun.serve<WebSocketData>({
     port,
     hostname: options.host,
@@ -184,7 +206,7 @@ export async function startServerAsync(
         }
         return engine.handleRequest(req, bunServer);
       }
-      return handleHttpRequest(req, url, redisClients);
+      return handleHttpRequest(req, url, isReady);
     },
   });
 
@@ -198,15 +220,8 @@ export async function startServerAsync(
 }
 
 function registerShutdownHandlers(closeAsync: () => Promise<void>): void {
-  const shutdownSignals: NodeJS.Signals[] = [
-    'SIGHUP',
-    'SIGINT',
-    'SIGTERM',
-    'SIGUSR2', // Nodemon restart signal
-  ];
-
-  for (const signal of shutdownSignals) {
-    process.once(signal, (receivedSignal: NodeJS.Signals) => {
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, (receivedSignal) => {
       console.log(
         `Received ${receivedSignal}; the HTTP server is shutting down and draining existing connections`,
       );
@@ -216,62 +231,54 @@ function registerShutdownHandlers(closeAsync: () => Promise<void>): void {
 }
 
 function registerRedisClientErrorHandlers(
-  redisClients: NullableRedisClientType[],
-  redisURL: string | undefined,
+  redisClients: RedisClient[],
+  redisURL: string,
   retryDelayMs: number,
 ): void {
   for (const redisClient of redisClients) {
-    redisClient?.on('error', (e) => {
+    redisClient.on('error', (e) => {
       // node-redis emits errors even while reconnecting; reconnectStrategy governs shutdown
       debug('Redis client error', e);
     });
-    redisClient?.on('reconnecting', () => {
+    redisClient.on('reconnecting', () => {
       debug(`Reconnecting to Redis server in ${retryDelayMs}ms - redisURL[${redisURL}]`);
     });
   }
 }
 
 async function shutdownAsync(
-  io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
+  io: SnackpubIO,
   server: Bun.Server<WebSocketData> | null,
-  redisClients: NullableRedisClientType[],
+  redisClients: RedisClient[],
 ): Promise<void> {
   // io.close() synchronously disconnects Socket.IO clients (firing disconnecting/leaveChannel) and closes the engine
   io.close();
   if (server) {
     await server.stop(true);
   }
-  await Promise.all(redisClients.map((redisClient) => redisClient?.quit()));
+  await Promise.all(redisClients.map((redisClient) => redisClient.quit()));
 }
 
-function terminateSocket(
-  socket: Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
-  reason: string,
-  disconnectDelayMs: number,
-): void {
-  let timeoutHandler: NodeJS.Timeout | null = null;
-  socket.once('disconnect', () => {
-    if (timeoutHandler != null) {
-      clearTimeout(timeoutHandler);
-      timeoutHandler = null;
-    }
-  });
-
+function terminateSocket(socket: SnackpubSocket, reason: string, disconnectDelayMs: number): void {
   socket.emit('terminate', reason);
+  if (!socket.connected) {
+    return;
+  }
 
   // Force-disconnect clients that ignore the terminate message after the grace window
-  timeoutHandler = setTimeout(() => {
+  const timer = setTimeout(() => {
     if (socket.connected) {
       socket.disconnect(true);
     }
   }, disconnectDelayMs);
+  socket.once('disconnect', () => clearTimeout(timer));
 }
 
 if (require.main === module) {
   startServerAsync({
-    port: Env.port,
-    redisURL: Env.redisURL,
-    nodeEnv: Env.nodeEnv,
+    port: process.env.PORT ? parseInt(process.env.PORT, 10) : undefined,
+    redisURL: process.env.REDIS_URL,
+    nodeEnv: process.env.NODE_ENV as 'production' | 'development' | undefined,
   })
     .then((server) => {
       registerShutdownHandlers(server.closeAsync);
