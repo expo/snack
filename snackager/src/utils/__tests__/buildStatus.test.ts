@@ -4,7 +4,6 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import redis from 'redis';
 import { UnsupportedSpecifierError } from 'smolpm';
-import supertest from 'supertest';
 
 import { spyOnFetch } from './helpers/spyOnFetch';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
@@ -50,7 +49,7 @@ describeWithRedis('build status in Redis', () => {
 
   // An app on this Redis that serves one fixture package from mocked metadata
   function fixtureApp(): {
-    app: ReturnType<typeof supertest>;
+    get: (pathname: string) => Promise<Response>;
     name: string;
     version: string;
     url: string;
@@ -66,8 +65,9 @@ describeWithRedis('build status in Redis', () => {
       versions: [version],
     });
     fetchManifest.mockResolvedValue({ name, version });
+    const app = createApp();
     return {
-      app: supertest(createApp()),
+      get: (pathname: string) => app.fetch(new Request(`http://localhost${pathname}`)),
       name,
       version,
       url: `/bundle/${name}@${version}?platforms=ios`,
@@ -75,22 +75,29 @@ describeWithRedis('build status in Redis', () => {
   }
 
   it('replays the 422 until a completed bundle is available without building again', async () => {
-    const { app, name, version, url } = fixtureApp();
+    const { get, name, version, url } = fixtureApp();
     const fetch = spyOnFetch();
     fetch.mockImplementation(async () => new Response(null, { status: 403 }));
     const failure = new UnsupportedSpecifierError(name, 'fixture-dependency', 'file:./local');
     buildPackage.mockRejectedValue(failure);
 
-    await app.get(url).expect(200, JSON.stringify({ name, version, pending: true }));
-    await app.get(url).expect(422, failure.message);
+    const first = await get(url);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ name, version, pending: true });
+
+    const failed = await get(url);
+    expect(failed.status).toBe(422);
+    expect(await failed.text()).toBe(failure.message);
+
     fetch.mockImplementation(async () => new Response(null, { status: 200 }));
-    const result = await app.get(url).expect(200);
-    expect(JSON.parse(result.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
+    const result = await get(url);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ name, version, handle: `${name}@${version}` });
     expect(buildPackage).toHaveBeenCalledTimes(1);
   });
 
   it('holds a request for a package another request is building and answers with its files', async () => {
-    const { app, name, version, url } = fixtureApp();
+    const { get, name, version, url } = fixtureApp();
     let published = false;
     spyOnFetch().mockImplementation(
       async () => new Response(null, { status: published ? 200 : 403 }),
@@ -106,10 +113,10 @@ describeWithRedis('build status in Redis', () => {
       return new Promise((resolve) => (finish = resolve));
     });
 
-    const first = app.get(url).then((response) => response);
+    const first = get(url);
     await started;
     let secondAnswered = false;
-    const second = app.get(url).then((response) => {
+    const second = get(url).then((response) => {
       secondAnswered = true;
       return response;
     });
@@ -119,10 +126,10 @@ describeWithRedis('build status in Redis', () => {
     expect(secondAnswered).toBe(false);
     finish([]);
 
-    expect(JSON.parse((await first).text)).toEqual({ name, version, pending: true });
+    expect(await (await first).json()).toEqual({ name, version, pending: true });
     const answer = await second;
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.text)).toMatchObject({ name, version, handle: `${name}@${version}` });
+    expect(await answer.json()).toMatchObject({ name, version, handle: `${name}@${version}` });
     expect(buildPackage).toHaveBeenCalledTimes(1);
   });
 

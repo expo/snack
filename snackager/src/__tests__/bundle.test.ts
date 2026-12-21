@@ -1,7 +1,12 @@
-import { expect, it, mock } from 'bun:test';
-import type { Request, Response } from 'express';
+import { beforeEach, expect, it, mock } from 'bun:test';
+import process from 'node:process';
 
-import { CachedBuildError, PackageNotFoundError, UnbundleablePackageError } from '../errors';
+import {
+  CachedBuildError,
+  PackageNotFoundError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../errors';
 
 const servePackage = mock();
 const captureException = mock();
@@ -12,6 +17,13 @@ mock.module('../config', () => ({
 mock.module('raven', () => ({ default: { captureException } }));
 
 const { default: bundle }: typeof import('../bundle') = require('../bundle');
+
+beforeEach(() => {
+  process.env = { ...process.env };
+  delete process.env.DEBUG_LOCAL_FILES;
+  servePackage.mockReset();
+  captureException.mockReset();
+});
 
 it.each([
   {
@@ -24,23 +36,30 @@ it.each([
     status: 422,
     hint: 'cannot be bundled for the Snack runtime',
   },
+  {
+    error: new UnsupportedVersionPackageError('Unsupported specifier file:./local'),
+    status: 422,
+    hint: 'Unsupported specifier file:./local',
+  },
 ])(
-  'returns $status with guidance and skips Sentry for $error.name',
+  'returns $status with guidance and no-store, skipping Sentry for $error.name',
   async ({ error, status, hint }) => {
     const response = await requestWithFailure(error);
-    expect(response.status).toHaveBeenCalledWith(status);
-    expect(response.end).toHaveBeenCalledWith(expect.stringContaining(error.message));
-    expect(response.end).toHaveBeenCalledWith(expect.stringContaining(hint));
+    expect(response.status).toBe(status);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = await response.text();
+    expect(body).toContain(error.message);
+    expect(body).toContain(hint);
     expect(captureException).not.toHaveBeenCalled();
-    expect(response.setHeader).not.toHaveBeenCalled();
   },
 );
 
-it('reports unexpected errors to Sentry and returns 500', async () => {
+it('reports unexpected errors to Sentry with package and subpath tags, and skips replayed build failures', async () => {
   const failure = new Error('ENOENT: no such file or directory');
   const response = await requestWithFailure(failure);
-  expect(response.status).toHaveBeenCalledWith(500);
-  expect(response.end).toHaveBeenCalledWith(failure.message);
+  expect(response.status).toBe(500);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.text()).toBe(failure.message);
   expect(captureException).toHaveBeenCalledWith(
     failure,
     expect.objectContaining({
@@ -49,11 +68,8 @@ it('reports unexpected errors to Sentry and returns 500', async () => {
       extra: { url: '/bundle/fixture@1.0.0?platforms=ios' },
     }),
   );
-  expect(response.setHeader).not.toHaveBeenCalled();
-});
 
-it('names the subpath of a deep import in the report', async () => {
-  const failure = new Error('ENOENT: no such file or directory');
+  captureException.mockClear();
   servePackage.mockRejectedValueOnce(failure);
   await request('/bundle/fixture/lib/index@1.0.0?platforms=ios');
   expect(captureException).toHaveBeenCalledWith(
@@ -62,26 +78,30 @@ it('names the subpath of a deep import in the report', async () => {
       tags: { action: 'serve', package: 'fixture/lib/index@1.0.0', platforms: 'ios' },
     }),
   );
-});
 
-it('answers a replayed build failure with 500 without reporting it again', async () => {
-  const failure = new CachedBuildError('EPIPE: broken pipe, write');
-  const response = await requestWithFailure(failure);
-  expect(response.status).toHaveBeenCalledWith(500);
-  expect(response.end).toHaveBeenCalledWith(failure.message);
+  captureException.mockClear();
+  const replayed = new CachedBuildError('EPIPE: broken pipe, write');
+  const replayedResponse = await requestWithFailure(replayed);
+  expect(replayedResponse.status).toBe(500);
+  expect(replayedResponse.headers.get('cache-control')).toBe('no-store');
+  expect(await replayedResponse.text()).toBe(replayed.message);
   expect(captureException).not.toHaveBeenCalled();
 });
 
-it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds', async () => {
-  const response = await request('/bundle/fixture@1.0.0?platforms=ios', {
-    name: 'fixture',
-    version: '1.0.0',
-    handle: 'fixture@1.0.0',
-  });
-  expect(response.status).toHaveBeenCalledWith(200);
-  expect(response.setHeader).toHaveBeenCalledWith(
-    'Cache-Control',
-    'public, max-age=10, must-revalidate',
+it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds, including encoded scopes', async () => {
+  const payload = { name: '@scope/fixture', version: '1.0.0', handle: '@scope~fixture@1.0.0' };
+  const response = await request('/bundle/@scope%2Ffixture@1.0.0?platforms=ios%2Candroid', payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('public, max-age=10, must-revalidate');
+  expect(await response.json()).toEqual(payload);
+  expect(servePackage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      qualified: '@scope/fixture',
+      scope: 'scope',
+      id: 'fixture',
+      tag: '1.0.0',
+      platforms: ['ios', 'android'],
+    }),
   );
 });
 
@@ -91,41 +111,53 @@ it.each([
     url: '/bundle/fixture@1.0.0?platforms=ios',
     result: { name: 'fixture', version: '1.0.0', pending: true },
     status: 200,
+    debugLocalFiles: false,
   },
   {
     answer: 'a request that bypasses the metadata cache',
     url: '/bundle/fixture@1.0.0?platforms=ios&bypassCache=true',
     result: { name: 'fixture', version: '1.0.0', handle: 'fixture@1.0.0' },
     status: 200,
+    debugLocalFiles: false,
+  },
+  {
+    answer: 'a resolved rebuild request',
+    url: '/bundle/fixture@1.0.0?platforms=ios&rebuild=true',
+    result: { name: 'fixture', version: '1.0.0', handle: 'fixture@1.0.0' },
+    status: 200,
+    debugLocalFiles: true,
   },
   {
     answer: 'an invalid request',
     url: '/bundle/fixture?platforms=ios,invalid',
     result: undefined,
     status: 400,
+    debugLocalFiles: false,
   },
-])('leaves the answer to $answer uncacheable', async ({ url, result, status }) => {
+  {
+    answer: 'a malformed percent-escape',
+    url: '/bundle/%FF',
+    result: undefined,
+    status: 400,
+    debugLocalFiles: false,
+  },
+])('leaves the answer to $answer uncacheable', async ({ url, result, status, debugLocalFiles }) => {
+  if (debugLocalFiles) {
+    process.env.DEBUG_LOCAL_FILES = '1';
+  }
   const response = await request(url, result);
-  expect(response.status).toHaveBeenCalledWith(status);
-  expect(response.setHeader).not.toHaveBeenCalled();
+  expect(response.status).toBe(status);
+  expect(response.headers.get('cache-control')).toBe('no-store');
 });
 
-type MockResponse = {
-  setHeader: ReturnType<typeof mock>;
-  status: ReturnType<typeof mock>;
-  end: ReturnType<typeof mock>;
-};
-
-function requestWithFailure(error: Error): Promise<MockResponse> {
+function requestWithFailure(error: Error): Promise<Response> {
   servePackage.mockRejectedValueOnce(error);
   return request('/bundle/fixture@1.0.0?platforms=ios');
 }
 
-async function request(url: string, result?: object): Promise<MockResponse> {
+function request(url: string, result?: object): Promise<Response> {
   if (result) {
     servePackage.mockResolvedValueOnce(result);
   }
-  const response = { setHeader: mock(), status: mock(), end: mock() };
-  await bundle({ url } as Request, response as unknown as Response);
-  return response;
+  return bundle(new Request(`http://localhost${url}`));
 }

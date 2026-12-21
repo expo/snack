@@ -1,4 +1,3 @@
-import { Request, Response } from 'express';
 import GitUrlParse from 'git-url-parse';
 import {
   isModulePreloaded,
@@ -20,9 +19,8 @@ type Config = {
   noCache?: boolean;
 };
 
-export default async function git(req: Request, res: Response): Promise<void> {
-  res.status(400);
-  res.end('Git imports have been temporarily disabled.');
+export default async function git(_req: Request): Promise<Response> {
+  return new Response('Git imports have been temporarily disabled.', { status: 400 });
 
   // const parsed = querystring.parse(req.url.split('?')[1] ?? '');
   // let options: Config;
