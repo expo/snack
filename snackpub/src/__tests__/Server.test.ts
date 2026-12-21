@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { EventEmitter } from 'events';
-import http from 'http';
+import { EventEmitter } from 'node:events';
 import { io as createSocketClient, type Socket as ClientSocket } from 'socket.io-client';
 
 import { startServerAsync, type SnackpubServer, type SnackpubServerOptions } from '../index';
@@ -179,19 +178,9 @@ function waitForRoomJoin(server: SnackpubServer, expectedRoom: string): Promise<
   });
 }
 
-function httpGet(port: number, path: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        body += chunk;
-      });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-    });
-    req.on('error', reject);
-    req.end();
-  });
+async function httpGet(port: number, path: string): Promise<{ status: number; body: string }> {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`);
+  return { status: res.status, body: await res.text() };
 }
 
 describe('Snackpub server', () => {

@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'http';
+import type { IncomingMessage } from 'node:http';
 
 export function getRemoteAddress(req: IncomingMessage): string | undefined {
   return (

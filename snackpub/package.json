@@ -3,13 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Snack PubSub system",
-  "main": "build/index.js",
+  "main": "src/index.ts",
   "scripts": {
     "start": "yarn watch",
     "watch": "NODE_ENV=development bun --no-env-file --watch src/index.ts",
     "lint": "bun check && bun fmt --check && bun lint --no-script --max-warnings 0",
-    "test": "bun test --no-env-file",
-    "build": "tsc -p tsconfig.build.json"
+    "test": "bun test --no-env-file"
   },
   "repository": {
     "type": "git",
@@ -29,14 +28,8 @@
     "socket.io": "~4.5.4"
   },
   "devDependencies": {
-    "@tsconfig/node16": "^1.0.2",
-    "@types/node": "^14.14.10",
+    "@types/node": "^26.6.12",
     "bun-types": "1.5.0",
-    "socket.io-client": "~4.5.4",
-    "typescript": "^4.6.3"
-  },
-  "optionalDependencies": {
-    "bufferutil": "^4.0.7",
-    "utf-8-validate": "^5.0.10"
+    "socket.io-client": "~4.5.4"
   }
 }

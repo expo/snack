@@ -55,9 +55,6 @@ jobs:
       - name: 🧪 Test snackpub
         run: yarn test
 
-      - name: 🛠 Build snackpub
-        run: yarn build
-
   build:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
