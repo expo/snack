@@ -1,4 +1,4 @@
-import raven, { type CaptureOptions } from 'raven';
+import * as Sentry from '@sentry/bun';
 
 import config from '../config';
 
@@ -23,25 +23,29 @@ export default function reportError(e: unknown, context: Context): void {
   }
   const { environment } = config.sentry;
   const error = e instanceof Error ? e : new Error(String(e));
-  // raven sends every option as a field of the event, including the transaction its types leave out
-  const options: CaptureOptions & { transaction: string } = {
-    transaction: `${environment}: ${verbs[context.action]} ${
-      context.package
-    } for ${context.platforms.join(', ')}`,
-    tags: {
-      action: context.action,
-      package: context.package,
-      platforms: context.platforms.join(','),
-    },
-    extra: context.extra,
-    fingerprint: [
-      environment,
-      context.action,
-      error.name,
-      // Group messages that differ only in a URL or another number, such as an object's S3 URL, but
-      // keep HTTP statuses and exit codes, which tell failures apart
-      error.message.replace(/https?:\/\/\S+/g, '<url>').replace(/(?<!HTTP |exit )\b\d+\b/g, '<n>'),
-    ],
+  const transaction = `${environment}: ${verbs[context.action]} ${
+    context.package
+  } for ${context.platforms.join(', ')}`;
+  const tags = {
+    action: context.action,
+    package: context.package,
+    platforms: context.platforms.join(','),
   };
-  raven.captureException(error, options);
+  const fingerprint = [
+    environment,
+    context.action,
+    error.name,
+    // Group messages that differ only in a URL or another number, such as an object's S3 URL, but
+    // keep HTTP statuses and exit codes, which tell failures apart
+    error.message.replace(/https?:\/\/\S+/g, '<url>').replace(/(?<!HTTP |exit )\b\d+\b/g, '<n>'),
+  ];
+  Sentry.withScope((scope) => {
+    scope.setTransactionName(transaction);
+    scope.setTags(tags);
+    if (context.extra) {
+      scope.setExtras(context.extra);
+    }
+    scope.setFingerprint(fingerprint);
+    Sentry.captureException(error);
+  });
 }

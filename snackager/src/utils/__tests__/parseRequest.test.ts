@@ -76,6 +76,22 @@ it('takes the first SDK version and the cache options from the query', () => {
   ).toMatchObject({ sdkVersion: '49.0.0', bypassMetadataCache: true, versionSnackager: true });
 });
 
+it('rejects repeated boolean flags and double question marks', () => {
+  process.env = { ...process.env, NODE_ENV: 'development' };
+  expect(
+    parseRequest(
+      '/lodash?bypassCache=true&bypassCache=false&version_snackager=true&version_snackager=true&rebuild=true&rebuild=false',
+    ),
+  ).toMatchObject({
+    bypassMetadataCache: false,
+    versionSnackager: false,
+    rebuild: false,
+  });
+  expect(parseRequest('/lodash??bypassCache=true')).toMatchObject({
+    bypassMetadataCache: false,
+  });
+});
+
 it.each([
   { when: 'with local files', variables: { DEBUG_LOCAL_FILES: '1' }, rebuild: true },
   { when: 'in development', variables: { NODE_ENV: 'development' }, rebuild: true },

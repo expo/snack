@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import bunyan from 'bunyan';
 import net from 'node:net';
+import path from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
@@ -9,12 +10,16 @@ import { runProgram } from './helpers/runProgram';
 import logger, { setLogFormat } from '../logger';
 
 const startApp = mock();
-const install = mock();
-const ravenConfig = mock(() => ({ install }));
+const initWithoutDefaultIntegrations = mock();
+const uncaughtExceptionIntegration = { name: 'OnUncaughtException' };
+const onUncaughtExceptionIntegration = mock(() => uncaughtExceptionIntegration);
 const config: { sentry?: { dsn: string; environment: string } } = {};
 mock.module('../app', () => ({ default: () => ({ start: startApp }) }));
 mock.module('../config', () => ({ default: config }));
-mock.module('raven', () => ({ default: { config: ravenConfig } }));
+mock.module('@sentry/bun', () => ({
+  initWithoutDefaultIntegrations,
+  onUncaughtExceptionIntegration,
+}));
 const { start }: typeof import('../index') = require('../index');
 
 const { log, error, warn } = console;
@@ -22,6 +27,9 @@ const { log, error, warn } = console;
 beforeEach(() => {
   process.env = { ...process.env, NODE_ENV: 'test', APP_VERSION: 'revision-1' };
   delete config.sentry;
+  startApp.mockReset();
+  initWithoutDefaultIntegrations.mockReset();
+  onUncaughtExceptionIntegration.mockClear();
 });
 
 afterEach(() => {
@@ -47,15 +55,19 @@ it('starts the app and writes console output to the log', () => {
 
 it("reports to Sentry with the tier and the image's revision where it is configured", () => {
   start();
-  expect(ravenConfig).not.toHaveBeenCalled();
+  expect(initWithoutDefaultIntegrations).not.toHaveBeenCalled();
 
-  config.sentry = { dsn: 'https://dsn.example', environment: 'staging' };
+  config.sentry = { dsn: 'https://key@dsn.example/1', environment: 'staging' };
   start();
-  expect(ravenConfig).toHaveBeenCalledWith('https://dsn.example', {
+  expect(onUncaughtExceptionIntegration).toHaveBeenCalledTimes(1);
+  expect(initWithoutDefaultIntegrations).toHaveBeenCalledWith({
+    dsn: 'https://key@dsn.example/1',
     environment: 'staging',
     release: 'revision-1',
+    enableRuntimeChannelInjection: false,
+    traceLifecycle: 'static',
+    integrations: [uncaughtExceptionIntegration],
   });
-  expect(install).toHaveBeenCalledTimes(1);
 });
 
 it('writes bunyan records in development, for its formatter', () => {
@@ -96,6 +108,97 @@ it('starts the server when run as the program', async () => {
   } finally {
     program.kill('SIGTERM');
     await program.exited;
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    redis.close();
+  }
+}, 10_000);
+
+it('installs only OnUncaughtException and reports fatal rejections to a local Sentry receiver', async () => {
+  const received: { level?: string; environment?: string; release?: string; value?: string }[] = [];
+  const sentryServer = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(req) {
+      const body = await req.text();
+      for (const line of body.trim().split('\n')) {
+        const parsed = JSON.parse(line) as {
+          level?: string;
+          environment?: string;
+          release?: string;
+          exception?: { values?: { value?: string }[] };
+        };
+        if (parsed.exception) {
+          received.push({
+            level: parsed.level,
+            environment: parsed.environment,
+            release: parsed.release,
+            value: parsed.exception.values?.[0]?.value,
+          });
+        }
+      }
+      return new Response('{}', { status: 200 });
+    },
+  });
+  const sockets = new Set<net.Socket>();
+  const redis = net.createServer((socket) => sockets.add(socket));
+  await new Promise<void>((resolve) => redis.listen(0, '127.0.0.1', resolve));
+  const { port: redisPort } = redis.address() as net.AddressInfo;
+
+  try {
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        '--no-env-file',
+        '--unhandled-rejections=throw',
+        '-e',
+        `import * as Sentry from '@sentry/bun';
+         import { start } from './src/index.ts';
+         start();
+         const names = Sentry.getClient()?.getOptions().integrations.map((i) => i.name) ?? [];
+         process.stdout.write('INTEGRATIONS:' + JSON.stringify(names) + '\\n');
+         Promise.reject(new Error('fatal rejection'));`,
+      ],
+      {
+        cwd: path.resolve(__dirname, '../..'),
+        env: {
+          NODE_ENV: 'production',
+          PORT: '0',
+          REDIS_URL: `redis://127.0.0.1:${redisPort}`,
+          IMPORT_SERVER_URL: 'https://import.example',
+          AWS_ACCESS_KEY_ID: 'test-key',
+          AWS_SECRET_ACCESS_KEY: 'test-secret',
+          S3_BUCKET: 'test-bucket',
+          IMPORTS_S3_BUCKET: 'test-imports-bucket',
+          S3_REGION: 'us-east-1',
+          CLOUDFRONT_URL: 'https://cdn.example',
+          API_SERVER_URL: 'https://api.example',
+          EXPO_GIT_TOKEN: 'test-token',
+          SENTRY_DSN: `http://public@127.0.0.1:${sentryServer.port}/42`,
+          SENTRY_ENVIRONMENT: 'staging',
+          APP_VERSION: 'revision-1',
+        },
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 5000,
+        killSignal: 'SIGKILL',
+      },
+    );
+    const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    expect(stdout).toContain('INTEGRATIONS:["OnUncaughtException"]');
+    expect(exitCode).toBe(1);
+    expect(received).toEqual([
+      {
+        level: 'fatal',
+        environment: 'staging',
+        release: 'revision-1',
+        value: 'fatal rejection',
+      },
+    ]);
+  } finally {
+    sentryServer.stop(true);
     for (const socket of sockets) {
       socket.destroy();
     }

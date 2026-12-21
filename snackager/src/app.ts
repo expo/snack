@@ -4,7 +4,6 @@ import process from 'node:process';
 
 import bundle from './bundle';
 import config from './config';
-import git from './git';
 import logger from './logger';
 
 export type SnackagerApp = {
@@ -92,7 +91,7 @@ async function handle(req: Request, url: URL, matchedBundleRoute: boolean): Prom
     return bundle(req);
   }
   if (url.pathname === '/git' || url.pathname === '/git/') {
-    return git(req);
+    return new Response('Git imports have been temporarily disabled.', { status: 400 });
   }
   if (url.pathname === '/status' || url.pathname === '/status/') {
     return new Response('OK');
