@@ -9,10 +9,28 @@ spec:
   strategy:
     type: 'RollingUpdate'
     rollingUpdate:
-      maxUnavailable: 1
-      maxSurge: 5
+      maxUnavailable: 0
+      maxSurge: 1
   template:
     spec:
+      # Spread replicas across zones and nodes without stranding pods during a node outage
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: snackager
+          matchLabelKeys:
+            - pod-template-hash
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: snackager
+          matchLabelKeys:
+            - pod-template-hash
       # SIGKILL deadline. Must be >= preStop (90s) + app shutdown time.
       # There is no graceful shutdown handler yet so the extra 30s is just margin;
       # increase this if one is added that takes more than 30s.
