@@ -1,12 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
-import { promisify } from 'node:util';
-import redis from 'redis';
 import { UnsupportedSpecifierError } from 'smolpm';
 
 import { spyOnFetch } from './helpers/spyOnFetch';
-import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../errors';
+import {
+  CachedBuildError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../../errors';
+import type { RedisClient } from '../../external/redis';
 import { finishBuild, isBuildPending, startBuild, waitForBuild } from '../buildStatus';
 
 const fetchMetadata = mock();
@@ -23,15 +26,15 @@ const port = process.env.SNACKAGER_TEST_REDIS_PORT;
 const describeWithRedis = port ? describe : describe.skip;
 
 describeWithRedis('build status in Redis', () => {
-  let client: redis.RedisClient;
+  let client: Bun.RedisClient;
   let request: Parameters<typeof startBuild>[1];
 
   beforeAll(() => {
-    client = redis.createClient({ host: '127.0.0.1', port: Number(port) });
+    client = new Bun.RedisClient(`redis://127.0.0.1:${port}`);
   });
 
-  afterAll(async () => {
-    await promisify(client.quit).call(client);
+  afterAll(() => {
+    client.close();
   });
 
   beforeEach(() => {
@@ -122,7 +125,7 @@ describeWithRedis('build status in Redis', () => {
     });
     // The second request checks Redis every second while the build runs, so it is still open after
     // more than one check
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await Bun.sleep(1500);
     expect(secondAnswered).toBe(false);
     finish([]);
 
@@ -162,20 +165,19 @@ describeWithRedis('build status in Redis', () => {
     async ({ error, outcome, seconds }) => {
       const build = await startBuild(client, request);
       expect(await finishBuild(client, build!, error)).toBe(outcome);
-      const ttl = promisify(client.ttl).bind(client);
-      const initialTtl = await ttl(build!.failureKey);
+      const initialTtl = await client.ttl(build!.failureKey);
       expect(initialTtl).toBeGreaterThan(seconds - 5);
       expect(initialTtl).toBeLessThanOrEqual(seconds);
-      await promisify(client.expire).call(client, build!.failureKey, 60);
+      await client.expire(build!.failureKey, 60);
       // Redis replays a failure other than a package error as one that was already reported
       await expect(startBuild(client, request)).rejects.toMatchObject({
         name: error.name === 'Error' ? 'CachedBuildError' : error.name,
         message: error.message,
       });
-      const remainingTtl = await ttl(build!.failureKey);
+      const remainingTtl = await client.ttl(build!.failureKey);
       expect(remainingTtl).toBeGreaterThan(0);
       expect(remainingTtl).toBeLessThanOrEqual(60);
-      await promisify(client.expire).call(client, build!.failureKey, 0);
+      await client.expire(build!.failureKey, 0);
       const retry = await startBuild(client, request);
       expect(retry).not.toBeNull();
       await finishBuild(client, retry!);
@@ -188,7 +190,7 @@ describeWithRedis('build status in Redis', () => {
     expect(await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'))).toBe(
       'retryable-error',
     );
-    const remaining = await promisify(client.ttl).call(client, build!.failureKey);
+    const remaining = await client.ttl(build!.failureKey);
     expect(remaining).toBeGreaterThan(295);
     expect(remaining).toBeLessThanOrEqual(300);
   });
@@ -231,7 +233,7 @@ describeWithRedis('build status in Redis', () => {
       startBuild(client, request),
     ]);
     expect(competing).toBeNull();
-    await promisify(client.expire).call(client, request.statusKey, 0);
+    await client.expire(request.statusKey, 0);
     const replacement = await startBuild(client, request);
     expect(await finishBuild(client, build!, new Error('Late error'))).toBe('other-error');
     expect(await isBuildPending(client, request.statusKey)).toBe(true);
@@ -243,32 +245,138 @@ describeWithRedis('build status in Redis', () => {
   });
 });
 
-describe('build status when Redis fails', () => {
-  const failure = new Error('Redis unavailable');
-  const client = {
-    multi() {
-      const chain = {
-        ttl: () => chain,
-        hget: () => chain,
-        exec: (callback: (e: Error) => void) => callback(failure),
-      };
-      return chain;
-    },
-    eval: (...args: unknown[]) => (args.at(-1) as (e: Error) => void)(failure),
-  } as unknown as redis.RedisClient;
+describe('build status unit behavior with mocked Redis', () => {
+  const baseRequest = {
+    statusKey: 'test/build/fixture',
+    handle: 'fixture@1.0.0',
+    sdkVersion: '55.0.0',
+    unavailable: ['web', 'ios'],
+    rebuild: false,
+  };
 
-  it('answers that no build is pending, so a request can still use built files', async () => {
-    expect(await isBuildPending(client, 'test/build/unavailable')).toBe(false);
+  beforeEach(() => {
+    process.env = { ...process.env, APP_VERSION: 'revision-1' };
+    delete process.env.DEBUG_LOCAL_FILES;
   });
 
-  it("fails a claim with Redis's error", async () => {
-    await expect(
-      startBuild(client, {
-        statusKey: 'test/build/unavailable',
-        handle: 'unavailable',
-        unavailable: ['ios'],
-        rebuild: false,
-      }),
-    ).rejects.toBe(failure);
+  function mockClient(send: ReturnType<typeof mock>): RedisClient {
+    return { send } as unknown as RedisClient;
+  }
+
+  it('checks pending state, polls until clear or deadline, and falls back to false on Redis error', async () => {
+    const send = mock()
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error('Redis unavailable'));
+    const client = mockClient(send);
+
+    expect(await isBuildPending(client, baseRequest.statusKey)).toBe(true);
+    expect(await isBuildPending(client, baseRequest.statusKey)).toBe(false);
+    expect(await isBuildPending(client, baseRequest.statusKey)).toBe(false);
+
+    let now = 1000;
+    spyOn(performance, 'now').mockImplementation(() => now);
+    const sleep = spyOn(Bun, 'sleep').mockImplementation(async (ms: number | Date) => {
+      now += Number(ms);
+    });
+
+    send.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    expect(await waitForBuild(client, baseRequest.statusKey, 2500)).toBe(true);
+    expect(sleep).toHaveBeenCalledWith(1000);
+
+    sleep.mockClear();
+    now = 1000;
+    send.mockResolvedValue(1);
+    expect(await waitForBuild(client, baseRequest.statusKey, 1400)).toBe(false);
+    expect(sleep).toHaveBeenCalledWith(400);
+  });
+
+  it('claims builds, replays typed cached errors, and propagates Redis failures', async () => {
+    const failure = new Error('Redis unavailable');
+    const send = mock()
+      .mockResolvedValueOnce(['started'])
+      .mockResolvedValueOnce(['pending'])
+      .mockResolvedValueOnce(['error', 'UnbundleablePackageError', 'bad package'])
+      .mockResolvedValueOnce(['error', 'UnsupportedVersionPackageError', 'bad version'])
+      .mockResolvedValueOnce(['error', '', 'generic failure'])
+      .mockRejectedValueOnce(failure);
+    const client = mockClient(send);
+
+    process.env.DEBUG_LOCAL_FILES = '1';
+    const claimed = await startBuild(client, { ...baseRequest, rebuild: true });
+    expect(claimed).toMatchObject({
+      statusKey: baseRequest.statusKey,
+      failureKey: 'snackager/buildFailure/["revision-1","fixture@1.0.0","55.0.0",["ios","web"]]',
+      appVersion: 'revision-1',
+    });
+    expect(send.mock.calls[0][1].slice(5)).toEqual([1800, '1', '1']);
+
+    expect(await startBuild(client, baseRequest)).toBeNull();
+    await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(UnbundleablePackageError);
+    await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(
+      UnsupportedVersionPackageError,
+    );
+    await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(CachedBuildError);
+    await expect(startBuild(client, baseRequest)).rejects.toBe(failure);
+  });
+
+  it('records outcomes and TTLs for success, package errors, retryable errors, and lost claims', async () => {
+    const send = mock().mockResolvedValue(1);
+    const client = mockClient(send);
+    const build = {
+      statusKey: baseRequest.statusKey,
+      failureKey: 'test/failure/fixture',
+      owner: 'owner-1',
+      appVersion: 'revision-1',
+    };
+
+    expect(await finishBuild(client, build)).toBe('built');
+    expect(send.mock.calls[0][1].slice(5)).toEqual([0, '', '']);
+
+    expect(await finishBuild(client, build, new UnbundleablePackageError('unbundleable'))).toBe(
+      'package-error',
+    );
+    expect(send.mock.calls[1][1].slice(5)).toEqual([
+      86400,
+      'UnbundleablePackageError',
+      'unbundleable',
+    ]);
+
+    expect(
+      await finishBuild(client, build, new UnsupportedVersionPackageError('unsupported')),
+    ).toBe('package-error');
+    expect(send.mock.calls[2][1].slice(5)).toEqual([
+      86400,
+      'UnsupportedVersionPackageError',
+      'unsupported',
+    ]);
+
+    expect(
+      await finishBuild(
+        client,
+        build,
+        new UnbundleablePackageError('transient', { retryable: true }),
+      ),
+    ).toBe('retryable-error');
+    expect(send.mock.calls[3][1].slice(5)).toEqual([300, 'UnbundleablePackageError', 'transient']);
+
+    expect(
+      await finishBuild(
+        client,
+        { ...build, appVersion: undefined },
+        new UnbundleablePackageError('unversioned'),
+      ),
+    ).toBe('retryable-error');
+    expect(send.mock.calls[4][1].slice(5)).toEqual([
+      300,
+      'UnbundleablePackageError',
+      'unversioned',
+    ]);
+
+    expect(await finishBuild(client, build, new Error('upload failed'))).toBe('other-error');
+    expect(send.mock.calls[5][1].slice(5)).toEqual([300, '', 'upload failed']);
+
+    send.mockResolvedValueOnce(0);
+    expect(await finishBuild(client, build)).toBe('other-error');
   });
 });
