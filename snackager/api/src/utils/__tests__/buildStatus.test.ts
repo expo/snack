@@ -55,7 +55,7 @@ describeWithRedis('build status in Redis', () => {
     version: string;
     url: string;
   } {
-    // fetchBundle creates its Redis client when the app module loads
+    // servePackage creates the shared Redis client when the app module loads
     mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
     const { default: createApp }: typeof import('../../app') = require('../../app');
     const name = 'fixture-' + randomUUID();

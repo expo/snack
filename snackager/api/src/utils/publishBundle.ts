@@ -1,11 +1,12 @@
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import path from 'node:path';
 import process from 'node:process';
 import { gunzipSync } from 'node:zlib';
 
-import addS3Redirect from './addS3Redirect';
 import uploadFile from './uploadFile';
 import type { Artifact } from '../../../shared/artifacts';
 import config from '../config';
+import { s3 } from '../external/aws';
 
 export async function publishBundle(
   files: Artifact[],
@@ -39,6 +40,20 @@ export async function publishBundle(
     }
     await uploadFile(prefix + '/.done', Buffer.alloc(0));
   }
+}
+
+async function addS3Redirect(key: string, destination: string): Promise<void> {
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: config.s3.bucket,
+      Key: key,
+      // Give the SDK a measurable body so it sets Content-Length to zero
+      Body: Buffer.alloc(0),
+      ACL: 'public-read',
+      CacheControl: 'no-cache',
+      WebsiteRedirectLocation: '/' + destination,
+    }),
+  );
 }
 
 // Hold the Redis claim until all writes settle, even when one fails early.

@@ -30,3 +30,11 @@ export class CachedBuildError extends Error {
     this.prototype.name = 'CachedBuildError';
   }
 }
+
+export function isPackageError(
+  error: unknown,
+): error is UnbundleablePackageError | UnsupportedVersionPackageError {
+  return (
+    error instanceof UnbundleablePackageError || error instanceof UnsupportedVersionPackageError
+  );
+}

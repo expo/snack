@@ -81,6 +81,19 @@ it('reports unexpected errors to Sentry with package and subpath tags, and skips
   expect(replayedResponse.headers.get('cache-control')).toBe('no-store');
   expect(await replayedResponse.text()).toBe(replayed.message);
   expect(reportError).not.toHaveBeenCalled();
+
+  reportError.mockClear();
+  servePackage.mockRejectedValueOnce('socket hang up');
+  const stringFailureResponse = await request('/bundle/fixture@1.0.0?platforms=ios');
+  expect(stringFailureResponse.status).toBe(500);
+  expect(stringFailureResponse.headers.get('cache-control')).toBe('no-store');
+  expect(await stringFailureResponse.text()).toBe('socket hang up');
+  expect(reportError).toHaveBeenCalledWith('socket hang up', {
+    action: 'serve',
+    package: 'fixture@1.0.0',
+    platforms: ['ios'],
+    extra: { url: '/bundle/fixture@1.0.0?platforms=ios' },
+  });
 });
 
 it('lets browsers and Cloudflare reuse a resolved bundle for 10 seconds, including encoded scopes', async () => {

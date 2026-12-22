@@ -10,6 +10,7 @@ import {
 } from '../../../shared/errors';
 import { createRedisClient } from '../external/redis';
 import logger from '../../../shared/logger';
+import type { Package } from '../../../shared/types';
 
 const redisClient = createRedisClient();
 
@@ -43,7 +44,7 @@ export default async function servePackage({
   const { pkg, dependencies, hash, latestHash } = resolveDependencies(manifest, isLatest, deep);
 
   try {
-    const result = await fetchBundle({
+    return await fetchBundle({
       pkg,
       version,
       deep,
@@ -55,22 +56,29 @@ export default async function servePackage({
       versionSnackager,
       sdkVersion,
       answerBy,
+      redisClient,
     });
-
-    return result;
   } catch (e) {
-    if (e instanceof PackageNotFoundError) {
-      logger.warn({ pkg, error: e }, `package not found in the registry`);
-    } else if (e instanceof UnbundleablePackageError) {
-      logger.warn({ pkg, error: e }, `package cannot be bundled for the Snack runtime`);
-    } else if (e instanceof UnsupportedVersionPackageError) {
-      logger.warn({ pkg, error: e }, `package has unsupported dependency version`);
-    } else {
-      logger.error(
-        { pkg, error: e },
-        `unexpected error while serving package: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
+    logServeError(pkg, e);
     throw e;
   }
+}
+
+function logServeError(pkg: Package, error: unknown): void {
+  if (error instanceof PackageNotFoundError) {
+    logger.warn({ pkg, error }, 'package not found in the registry');
+    return;
+  }
+  if (error instanceof UnbundleablePackageError) {
+    logger.warn({ pkg, error }, 'package cannot be bundled for the Snack runtime');
+    return;
+  }
+  if (error instanceof UnsupportedVersionPackageError) {
+    logger.warn({ pkg, error }, 'package has unsupported dependency version');
+    return;
+  }
+  logger.error(
+    { pkg, error },
+    `unexpected error while serving package: ${error instanceof Error ? error.message : String(error)}`,
+  );
 }
