@@ -67,6 +67,7 @@ it("builds the matching version with a deadline measured from the request's arri
     versionSnackager: true,
     sdkVersion: '55.0.0',
     answerBy: 1000 + answerWithinMs,
+    redisClient,
   });
 });
 

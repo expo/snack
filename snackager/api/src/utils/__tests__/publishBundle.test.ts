@@ -45,12 +45,37 @@ it('waits for outstanding uploads without publishing redirects or markers on fai
 it('writes all data before redirects and marks the version complete last', async () => {
   s3.send.mockResolvedValue({});
   await publishBundle(files, 'fixture', 'latest');
-  expect(sent().map(({ input }) => input.Key)).toEqual([
+  const commands = sent();
+  expect(commands.map(({ input }) => input.Key)).toEqual([
     'fixture-ios/bundle.js',
     'fixture-ios/chunk.js',
     'latest-ios/bundle.js',
     'latest-ios/.done',
     'fixture-ios/.done',
+  ]);
+  expect(commands[2]).toEqual({
+    command: 'PutObjectCommand',
+    input: expect.objectContaining({
+      ACL: 'public-read',
+      Body: Buffer.alloc(0),
+      Bucket: config.s3.bucket,
+      CacheControl: 'no-cache',
+      Key: 'latest-ios/bundle.js',
+      WebsiteRedirectLocation: '/fixture-ios/bundle.js',
+    }),
+  });
+});
+
+it('propagates a redirect failure without writing the .done marker', async () => {
+  s3.send
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error('redirect failed'));
+  await expect(publishBundle(files, 'fixture', 'latest')).rejects.toThrow('redirect failed');
+  expect(sent().map(({ input }) => input.Key)).toEqual([
+    'fixture-ios/bundle.js',
+    'fixture-ios/chunk.js',
+    'latest-ios/bundle.js',
   ]);
 });
 

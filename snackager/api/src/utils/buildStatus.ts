@@ -3,6 +3,7 @@ import process from 'node:process';
 
 import {
   CachedBuildError,
+  isPackageError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../shared/errors';
@@ -12,7 +13,7 @@ const pendingSeconds = 30 * 60;
 const retrySeconds = 5 * 60;
 const packageFailureSeconds = 24 * 60 * 60;
 
-type Build = {
+export type Build = {
   statusKey: string;
   failureKey: string;
   owner: string;
@@ -96,6 +97,13 @@ export async function startBuild(
 // - other-error: any other failure, or a result Redis did not record
 export type BuildOutcome = 'built' | 'package-error' | 'retryable-error' | 'other-error';
 
+const failureSeconds: Record<BuildOutcome, number> = {
+  built: 0,
+  'package-error': packageFailureSeconds,
+  'retryable-error': retrySeconds,
+  'other-error': retrySeconds,
+};
+
 // Record a build's result if the build still owns its claim, and report how it ended
 export async function finishBuild(
   client: RedisClient,
@@ -103,31 +111,32 @@ export async function finishBuild(
   error?: Error,
 ): Promise<BuildOutcome> {
   const { statusKey, failureKey, owner } = build;
-  const packageError =
-    error instanceof UnbundleablePackageError || error instanceof UnsupportedVersionPackageError;
-  const cacheForDay =
-    build.appVersion &&
-    packageError &&
-    !(error instanceof UnbundleablePackageError && error.retryable);
-  const outcome: BuildOutcome = !error
-    ? 'built'
-    : cacheForDay
-      ? 'package-error'
-      : packageError
-        ? 'retryable-error'
-        : 'other-error';
+  const outcome = classifyBuildOutcome(error, build.appVersion);
   const recorded = await client.send('EVAL', [
     FINISH_BUILD,
     2,
     statusKey,
     failureKey,
     owner,
-    error ? (cacheForDay ? packageFailureSeconds : retrySeconds) : 0,
-    packageError ? error.name : '',
+    failureSeconds[outcome],
+    isPackageError(error) ? error.name : '',
     error?.message ?? '',
   ]);
   // The script answers 0 when the build's claim expired or another build replaced it
   return recorded === 1 ? outcome : 'other-error';
+}
+
+function classifyBuildOutcome(error: Error | undefined, appVersion?: string): BuildOutcome {
+  if (!error) {
+    return 'built';
+  }
+  if (!isPackageError(error)) {
+    return 'other-error';
+  }
+  if (appVersion && !(error instanceof UnbundleablePackageError && error.retryable)) {
+    return 'package-error';
+  }
+  return 'retryable-error';
 }
 
 function cachedError(name: string, message: string): Error {

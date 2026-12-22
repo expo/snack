@@ -27,7 +27,7 @@ export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   return runBuild(job);
 }
 
-const localBuilderModule = path.resolve(__dirname, '../../../builder/src/runBuild.ts');
+const localBuilderModule = path.resolve(import.meta.dirname, '../../../builder/src/runBuild.ts');
 
 async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
   const origin = new URL(url);

@@ -12,6 +12,7 @@ import {
   UnsupportedVersionPackageError,
 } from '../../../../shared/errors';
 import logger from '../../../../shared/logger';
+import type { RedisClient } from '../../external/redis';
 import * as buildStatus from '../buildStatus';
 
 const buildPackage = mock();
@@ -52,10 +53,11 @@ const client = {
     return recorded;
   },
 };
-mock.module('../../external/redis', () => ({ createRedisClient: () => client }));
 const {
   default: fetchBundle,
   confirmedMarkers,
+  RecentSet,
+  waitAtMost,
 }: typeof import('../fetchBundle') = require('../fetchBundle');
 
 beforeEach(() => {
@@ -213,6 +215,7 @@ function options(): Parameters<typeof fetchBundle>[0] {
     hash: `${name}@${version}`,
     versionSnackager: false,
     answerBy: clock + 50_000,
+    redisClient: client as unknown as RedisClient,
   };
 }
 
@@ -508,5 +511,52 @@ describe('the build a request starts', () => {
     recordFailure = new Error('Redis unavailable');
     built.resolve([]);
     expect(await lateFailure.promise).toMatchObject({ error: recordFailure });
+  });
+});
+
+describe('RecentSet', () => {
+  it('evicts the least recently used value, treats re-adds as uses, and clears', () => {
+    const set = new RecentSet<string>(2);
+    set.add('a');
+    set.add('b');
+    expect(set.has('a')).toBe(true);
+    set.add('c');
+    expect([set.has('a'), set.has('b'), set.has('c')]).toEqual([true, false, true]);
+
+    const refreshed = new RecentSet<string>(2);
+    refreshed.add('a');
+    refreshed.add('b');
+    refreshed.add('a');
+    refreshed.add('c');
+    expect([refreshed.has('a'), refreshed.has('b'), refreshed.has('c')]).toEqual([
+      true,
+      false,
+      true,
+    ]);
+
+    refreshed.clear();
+    expect(refreshed.has('a')).toBe(false);
+  });
+});
+
+describe('waitAtMost', () => {
+  it('returns when work settles first, propagates early failures, and forwards late failures', async () => {
+    const onLateFailure = mock();
+    await waitAtMost(Promise.resolve(), 60_000, onLateFailure);
+    const earlyFailure = new Error('Redis is unavailable');
+    await expect(waitAtMost(Promise.reject(earlyFailure), 60_000, onLateFailure)).rejects.toBe(
+      earlyFailure,
+    );
+    expect(onLateFailure).not.toHaveBeenCalled();
+
+    let fail!: (e: unknown) => void;
+    const work = new Promise<void>((_, reject) => (fail = reject));
+    await waitAtMost(work, 10, onLateFailure);
+    expect(onLateFailure).not.toHaveBeenCalled();
+    const lateFailure = new Error('Redis is unavailable');
+    fail(lateFailure);
+    // waitAtMost attached its handler first, so it has run once this one runs
+    await work.catch(() => {});
+    expect(onLateFailure).toHaveBeenCalledWith(lateFailure);
   });
 });
