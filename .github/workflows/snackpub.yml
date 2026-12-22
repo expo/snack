@@ -55,6 +55,9 @@ jobs:
       - name: 🧪 Test snackpub
         run: yarn test
 
+      - name: 🏗 Compile and smoke-test snackpub
+        run: yarn build && bun --no-env-file scripts/smoke-test-binary.ts
+
   build:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest

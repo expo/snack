@@ -2,8 +2,8 @@
   "compilerOptions": {
     "lib": ["es2024"],
     "target": "es2022",
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -20,5 +20,5 @@
     "useUnknownInCatchVariables": false,
     "types": ["node", "bun-types"]
   },
-  "include": ["src"]
+  "include": ["src", "scripts"]
 }

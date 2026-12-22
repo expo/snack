@@ -7,6 +7,7 @@
   "scripts": {
     "start": "yarn watch",
     "watch": "NODE_ENV=development bun --no-env-file --watch src/index.ts",
+    "build": "bun compile src/index.ts --outfile build/snackpub",
     "lint": "bun check && bun fmt --check && bun lint --no-script --max-warnings 0",
     "test": "bun test --no-env-file"
   },
