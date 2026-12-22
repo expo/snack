@@ -1,6 +1,5 @@
 import { Server as Engine, type WebSocketData } from '@socket.io/bun-engine';
 import { createAdapter } from '@socket.io/redis-adapter';
-import assert from 'node:assert';
 import process from 'node:process';
 import { createClient } from 'redis';
 import { Server, Socket } from 'socket.io';
@@ -76,8 +75,8 @@ export async function startServerAsync(
     options.terminateDisconnectDelayMs ?? TERMINATE_DISCONNECT_DELAY_MS;
   const createRedisClient = options.createRedisClient ?? createClient;
 
-  if (options.nodeEnv === 'production') {
-    assert(redisURL, 'Redis must be configured');
+  if (options.nodeEnv === 'production' && !redisURL) {
+    throw new Error('Redis must be configured');
   }
 
   const redisClients: RedisClient[] = [];
@@ -197,7 +196,8 @@ export async function startServerAsync(
       if (!url) {
         return new Response(null, { status: 400 });
       }
-      if (url.pathname === '/socket.io/' || url.pathname === '/socket.io') {
+      const { pathname } = url;
+      if (pathname === '/socket.io/' || pathname === '/socket.io') {
         if (!url.searchParams.get('sid')) {
           const ip = bunServer.requestIP(req)?.address;
           if (ip) {
@@ -274,11 +274,11 @@ function terminateSocket(socket: SnackpubSocket, reason: string, disconnectDelay
   socket.once('disconnect', () => clearTimeout(timer));
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   startServerAsync({
-    port: process.env.PORT ? parseInt(process.env.PORT, 10) : undefined,
-    redisURL: process.env.REDIS_URL,
-    nodeEnv: process.env.NODE_ENV as 'production' | 'development' | undefined,
+    port: Bun.env.PORT ? parseInt(Bun.env.PORT, 10) : undefined,
+    redisURL: Bun.env.REDIS_URL,
+    nodeEnv: Bun.env.NODE_ENV as 'production' | 'development' | undefined,
   })
     .then((server) => {
       registerShutdownHandlers(server.closeAsync);

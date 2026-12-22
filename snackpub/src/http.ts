@@ -3,11 +3,12 @@ export function handleHttpRequest(req: Request, url: URL, isReady: () => boolean
     return new Response(null, { status: 405 });
   }
 
-  if (url.pathname === '/status/live') {
+  const { pathname } = url;
+  if (pathname === '/status/live') {
     return new Response('Live', { status: 200 });
   }
 
-  if (url.pathname === '/status/ready') {
+  if (pathname === '/status/ready') {
     const ready = isReady();
     return new Response(ready ? 'Ready' : 'Unready', { status: ready ? 200 : 503 });
   }
