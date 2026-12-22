@@ -102,178 +102,27 @@ export async function startServerAsync(
     return shutdownPromise;
   };
 
-  let rateLimiter: RateLimiter | null = null;
-  let redisPubClient: RedisClient | null = null;
   const engineHandler = engine.handler();
   const isReady = (): boolean => redisClients.every((client) => client.isReady);
 
   try {
-    if (redisURL) {
-      const redisClient = createRedisClient({
-        url: redisURL,
-        socket: {
-          reconnectStrategy: (retries: number) => {
-            if (retries >= redisReconnectMaxRetries) {
-              void closeAsync().catch((e) => {
-                debug('Error during shutdown after Redis reconnect exhaustion', e);
-              });
-              return false;
-            }
-            return redisReconnectRetryDelayMs;
-          },
-        },
-      });
-      registerRedisClientErrorHandlers(redisClient, redisURL, redisReconnectRetryDelayMs);
-      redisClients.push(redisClient);
-      await redisClient.connect();
+    const redisClient = redisURL
+      ? await connectRedisAsync({
+          io,
+          redisURL,
+          redisClients,
+          createRedisClient,
+          reconnectMaxRetries: redisReconnectMaxRetries,
+          reconnectRetryDelayMs: redisReconnectRetryDelayMs,
+          closeAsync,
+        })
+      : null;
 
-      const redisSubscriptionClient = redisClient.duplicate();
-      registerRedisClientErrorHandlers(
-        redisSubscriptionClient,
-        redisURL,
-        redisReconnectRetryDelayMs,
-      );
-      redisClients.push(redisSubscriptionClient);
-      await redisSubscriptionClient.connect();
-
-      io.adapter(createAdapter(redisClient, redisSubscriptionClient, { key: 'snackpub' }));
-      console.log('[RedisAdapter] Using redis adapter.');
-
-      redisPubClient = redisClient;
-      rateLimiter = new RateLimiter(redisClient);
-    }
-
-    const activeRateLimiter = rateLimiter;
-    const activePubClient = redisPubClient;
-    const broadcastTo = (
-      socket: SnackpubSocket,
-      channel: string,
-    ): ReturnType<SnackpubSocket['to']> =>
-      // Skip RedisAdapter.publish() while Redis is disconnected so unawaited publishes never reject
-      activePubClient && !activePubClient.isReady ? socket.local.to(channel) : socket.to(channel);
-
-    io.on('connection', (socket) => {
-      const remoteAddress =
-        getRemoteAddress(socket.request.headers, peerAddresses.get(socket.request)) ?? 'UNKNOWN';
-      console.log(`New connection from ${remoteAddress}`);
-
-      let terminated = false;
-      const terminate = (reason: string): void => {
-        if (terminated) {
-          return;
-        }
-        terminated = true;
-        terminateSocket(socket, reason, terminateDisconnectDelayMs);
-      };
-
-      // Register listeners synchronously and serialize per-socket events behind the connection
-      // rate-limit check so early subscribeChannel/message packets are never dropped or reordered
-      let eventQueue: Promise<void> = activeRateLimiter
-        ? checkRateLimitAsync(
-            () => activeRateLimiter.hasExceededRemoteAddressRateAsync(remoteAddress),
-            'connection',
-          ).then((exceeded) => {
-            if (exceeded && socket.connected) {
-              terminate('Too many requests.');
-            }
-          })
-        : Promise.resolve();
-
-      const enqueue = (handler: () => Promise<void> | void): void => {
-        if (terminated || !socket.connected) {
-          return;
-        }
-        eventQueue = eventQueue.then(async () => {
-          if (terminated || !socket.connected) {
-            return;
-          }
-          try {
-            await handler();
-          } catch (e) {
-            debug('Socket event handler error', e);
-          }
-        });
-      };
-
-      socket.on('message', (data) => {
-        if (!isValidChannelPayload(data)) {
-          return;
-        }
-        enqueue(async () => {
-          if (
-            activeRateLimiter &&
-            (await checkRateLimitAsync(
-              () => activeRateLimiter.hasExceededMessagesRateAsync(remoteAddress, socket.id),
-              'message',
-            ))
-          ) {
-            terminate('Too many messages.');
-            return;
-          }
-          if (terminated || !socket.connected) {
-            return;
-          }
-
-          const { channel, message, sender } = data;
-          broadcastTo(socket, channel).emit('message', { channel, message, sender });
-        });
-      });
-
-      socket.on('subscribeChannel', (data) => {
-        if (!isValidChannelPayload(data)) {
-          return;
-        }
-        enqueue(async () => {
-          debug('onSubscribeChannel', data);
-          if (
-            activeRateLimiter &&
-            (await checkRateLimitAsync(
-              () => activeRateLimiter.hasExceededChannelsRateAsync(remoteAddress, socket.id),
-              'subscribeChannel',
-            ))
-          ) {
-            terminate('Too many channels.');
-            return;
-          }
-          if (terminated || !socket.connected) {
-            return;
-          }
-
-          const { channel, sender } = data;
-          socket.join(channel);
-          socket.data.deviceId = sender;
-          debug('joinChannel', { channel, sender });
-          broadcastTo(socket, channel).emit('joinChannel', { channel, sender });
-        });
-      });
-
-      socket.on('unsubscribeChannel', (data) => {
-        if (!isValidChannelPayload(data)) {
-          return;
-        }
-        enqueue(() => {
-          debug('onUnsubscribeChannel', data);
-          const { channel, sender } = data;
-          socket.leave(channel);
-          debug('leaveChannel', { channel, sender });
-          broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
-        });
-      });
-
-      socket.on('disconnecting', () => {
-        const sender = socket.data.deviceId;
-        if (!sender) {
-          return;
-        }
-        for (const channel of socket.rooms) {
-          if (channel === socket.id) {
-            // Skip Socket.IO's implicit per-socket room when broadcasting leaveChannel
-            continue;
-          }
-          debug('leaveChannel', { channel, sender });
-          broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
-        }
-      });
+    registerSocketHandlers({
+      io,
+      redisClient,
+      peerAddresses,
+      terminateDisconnectDelayMs,
     });
 
     server = Bun.serve<WebSocketData>({
@@ -312,6 +161,196 @@ export async function startServerAsync(
     port: server.port ?? port,
     closeAsync,
   };
+}
+
+async function connectRedisAsync(params: {
+  io: SnackpubIO;
+  redisURL: string;
+  redisClients: RedisClient[];
+  createRedisClient: NonNullable<SnackpubServerOptions['createRedisClient']>;
+  reconnectMaxRetries: number;
+  reconnectRetryDelayMs: number;
+  closeAsync: () => Promise<void>;
+}): Promise<RedisClient> {
+  const {
+    io,
+    redisURL,
+    redisClients,
+    createRedisClient,
+    reconnectMaxRetries,
+    reconnectRetryDelayMs,
+    closeAsync,
+  } = params;
+
+  const redisClient = createRedisClient({
+    url: redisURL,
+    socket: {
+      reconnectStrategy: (retries: number) => {
+        if (retries >= reconnectMaxRetries) {
+          void closeAsync().catch((e) => {
+            debug('Error during shutdown after Redis reconnect exhaustion', e);
+          });
+          return false;
+        }
+        return reconnectRetryDelayMs;
+      },
+    },
+  });
+  // Register each client before connecting so a failed startup closes it
+  registerRedisClientErrorHandlers(redisClient, redisURL, reconnectRetryDelayMs);
+  redisClients.push(redisClient);
+  await redisClient.connect();
+
+  const redisSubscriptionClient = redisClient.duplicate();
+  registerRedisClientErrorHandlers(redisSubscriptionClient, redisURL, reconnectRetryDelayMs);
+  redisClients.push(redisSubscriptionClient);
+  await redisSubscriptionClient.connect();
+
+  io.adapter(createAdapter(redisClient, redisSubscriptionClient, { key: 'snackpub' }));
+  console.log('[RedisAdapter] Using redis adapter.');
+
+  return redisClient;
+}
+
+function registerSocketHandlers(params: {
+  io: SnackpubIO;
+  redisClient: RedisClient | null;
+  peerAddresses: WeakMap<object, string>;
+  terminateDisconnectDelayMs: number;
+}): void {
+  const { io, redisClient, peerAddresses, terminateDisconnectDelayMs } = params;
+  const rateLimiter = redisClient ? new RateLimiter(redisClient) : null;
+  const broadcastTo = (socket: SnackpubSocket, channel: string): ReturnType<SnackpubSocket['to']> =>
+    // Skip RedisAdapter.publish() while Redis is disconnected so unawaited publishes never reject
+    redisClient && !redisClient.isReady ? socket.local.to(channel) : socket.to(channel);
+
+  io.on('connection', (socket) => {
+    const remoteAddress =
+      getRemoteAddress(socket.request.headers, peerAddresses.get(socket.request)) ?? 'UNKNOWN';
+    console.log(`New connection from ${remoteAddress}`);
+
+    let terminated = false;
+    const terminate = (reason: string): void => {
+      if (terminated) {
+        return;
+      }
+      terminated = true;
+      terminateSocket(socket, reason, terminateDisconnectDelayMs);
+    };
+
+    // Register listeners synchronously and serialize per-socket events behind the connection
+    // rate-limit check so early subscribeChannel/message packets are never dropped or reordered
+    let eventQueue: Promise<void> = rateLimiter
+      ? checkRateLimitAsync(
+          () => rateLimiter.hasExceededRemoteAddressRateAsync(remoteAddress),
+          'connection',
+        ).then((exceeded) => {
+          if (exceeded && socket.connected) {
+            terminate('Too many requests.');
+          }
+        })
+      : Promise.resolve();
+
+    const enqueueEvent = (
+      handler: () => void,
+      rateCheck?: {
+        operation: string;
+        reason: string;
+        check: (limiter: RateLimiter) => Promise<boolean>;
+      },
+    ): void => {
+      if (terminated || !socket.connected) {
+        return;
+      }
+      eventQueue = eventQueue.then(async () => {
+        if (terminated || !socket.connected) {
+          return;
+        }
+        try {
+          if (
+            rateLimiter &&
+            rateCheck &&
+            (await checkRateLimitAsync(() => rateCheck.check(rateLimiter), rateCheck.operation))
+          ) {
+            terminate(rateCheck.reason);
+            return;
+          }
+          if (terminated || !socket.connected) {
+            return;
+          }
+          handler();
+        } catch (e) {
+          debug('Socket event handler error', e);
+        }
+      });
+    };
+
+    socket.on('message', (data) => {
+      if (!isValidChannelPayload(data)) {
+        return;
+      }
+      enqueueEvent(
+        () => {
+          const { channel, message, sender } = data;
+          broadcastTo(socket, channel).emit('message', { channel, message, sender });
+        },
+        {
+          operation: 'message',
+          reason: 'Too many messages.',
+          check: (limiter) => limiter.hasExceededMessagesRateAsync(remoteAddress, socket.id),
+        },
+      );
+    });
+
+    socket.on('subscribeChannel', (data) => {
+      if (!isValidChannelPayload(data)) {
+        return;
+      }
+      debug('onSubscribeChannel', data);
+      enqueueEvent(
+        () => {
+          const { channel, sender } = data;
+          socket.join(channel);
+          socket.data.deviceId = sender;
+          debug('joinChannel', { channel, sender });
+          broadcastTo(socket, channel).emit('joinChannel', { channel, sender });
+        },
+        {
+          operation: 'subscribeChannel',
+          reason: 'Too many channels.',
+          check: (limiter) => limiter.hasExceededChannelsRateAsync(remoteAddress, socket.id),
+        },
+      );
+    });
+
+    socket.on('unsubscribeChannel', (data) => {
+      if (!isValidChannelPayload(data)) {
+        return;
+      }
+      enqueueEvent(() => {
+        debug('onUnsubscribeChannel', data);
+        const { channel, sender } = data;
+        socket.leave(channel);
+        debug('leaveChannel', { channel, sender });
+        broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
+      });
+    });
+
+    socket.on('disconnecting', () => {
+      const sender = socket.data.deviceId;
+      if (!sender) {
+        return;
+      }
+      for (const channel of socket.rooms) {
+        if (channel === socket.id) {
+          // Skip Socket.IO's implicit per-socket room when broadcasting leaveChannel
+          continue;
+        }
+        debug('leaveChannel', { channel, sender });
+        broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
+      }
+    });
+  });
 }
 
 function registerShutdownHandlers(closeAsync: () => Promise<void>): void {
