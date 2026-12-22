@@ -24,10 +24,10 @@ spec:
                 name: snackpub-env
           resources:
             limits:
-              memory: 420Mi
+              memory: 200Mi
             requests:
-              memory: 420Mi
-              cpu: 130m
+              memory: 200Mi
+              cpu: 30m
           lifecycle:
             preStop:
               # Keep serving while the GKE NEG detaches the pod so GCLB stops routing new requests before SIGTERM

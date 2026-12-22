@@ -12,6 +12,9 @@ spec:
   resourcePolicy:
     containerPolicies:
     - containerName: snackpub
+      minAllowed:
+        cpu: 30m
+        memory: 200Mi
       maxAllowed:
         cpu: 1000m
         memory: 1.5Gi
