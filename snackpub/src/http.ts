@@ -30,5 +30,6 @@ export function getRemoteAddress(
 
 function getFirstHeaderValue(headerValue: string | string[] | undefined): string | undefined {
   const firstValue = Array.isArray(headerValue) ? headerValue[0] : headerValue;
-  return firstValue?.split(/\s*,\s*/, 1)[0];
+  const trimmed = firstValue?.split(',', 1)[0]?.trim();
+  return trimmed || undefined;
 }
