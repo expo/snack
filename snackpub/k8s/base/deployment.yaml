@@ -3,14 +3,17 @@ kind: Deployment
 metadata:
   name: snackpub
 spec:
+  minReadySeconds: 20
   revisionHistoryLimit: 10
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
-      maxSurge: 3
+      maxUnavailable: 0
+      maxSurge: 1
   template:
     spec:
+      # SIGKILL deadline; must exceed preStop (30s) plus graceful Socket.IO and Redis shutdown
+      terminationGracePeriodSeconds: 60
       restartPolicy: Always
       containers:
         - name: snackpub
@@ -25,6 +28,11 @@ spec:
             requests:
               memory: 420Mi
               cpu: 130m
+          lifecycle:
+            preStop:
+              # Keep serving while the GKE NEG detaches the pod so GCLB stops routing new requests before SIGTERM
+              sleep:
+                seconds: 30
           livenessProbe:
             httpGet:
               path: /status/live

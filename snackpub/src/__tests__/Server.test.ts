@@ -61,25 +61,63 @@ class InMemoryRedisBus {
 }
 
 class FakeRedisClient extends EventEmitter {
+  isOpen = false;
   isReady = false;
   quitCount = 0;
+  disconnectCount = 0;
+  onMultiExec?: () => Promise<void> | void;
+  failNextDuplicateConnect = false;
   private readonly ownListeners: SubListener[] = [];
+  private readonly queuedPublishes: ((err: Error) => void)[] = [];
 
-  constructor(private readonly bus: InMemoryRedisBus) {
+  constructor(
+    private readonly bus: InMemoryRedisBus,
+    private readonly failConnect = false,
+  ) {
     super();
   }
 
   async connect(): Promise<void> {
+    this.isOpen = true;
+    if (this.failConnect) {
+      const err = new Error('redis connect failed');
+      this.emit('error', err);
+      this.isOpen = false;
+      throw err;
+    }
     this.isReady = true;
   }
 
   duplicate(): FakeRedisClient {
-    return new FakeRedisClient(this.bus);
+    const fail = this.failNextDuplicateConnect;
+    this.failNextDuplicateConnect = false;
+    return new FakeRedisClient(this.bus, fail);
   }
 
   async quit(): Promise<void> {
+    if (!this.isOpen) {
+      throw new Error('The client is closed');
+    }
     this.quitCount += 1;
+    this.isOpen = false;
     this.isReady = false;
+    this.clearListeners();
+  }
+
+  async disconnect(): Promise<void> {
+    if (!this.isOpen) {
+      throw new Error('The client is closed');
+    }
+    this.disconnectCount += 1;
+    this.isOpen = false;
+    this.isReady = false;
+    this.clearListeners();
+    while (this.queuedPublishes.length > 0) {
+      this.queuedPublishes.shift()?.(new Error('The client disconnected'));
+    }
+  }
+
+  private clearListeners(): void {
     for (const listener of this.ownListeners) {
       this.bus.unsubscribeAll(listener);
     }
@@ -96,9 +134,18 @@ class FakeRedisClient extends EventEmitter {
     this.bus.subscribe(channels, listener);
   }
 
-  async publish(channel: string, payload: string | Buffer): Promise<number> {
+  publish(channel: string, payload: string | Buffer): Promise<number> {
+    if (!this.isOpen) {
+      return Promise.reject(new Error('The client is closed'));
+    }
+    if (!this.isReady) {
+      // Mirror node-redis v4 offline queue: pending commands reject if disconnect() runs
+      return new Promise<number>((_, reject) => {
+        this.queuedPublishes.push(reject);
+      });
+    }
     this.bus.publish(channel, payload);
-    return 1;
+    return Promise.resolve(1);
   }
 
   multi(): {
@@ -116,15 +163,19 @@ class FakeRedisClient extends EventEmitter {
         ops.push({ type: 'expire', key });
         return chain;
       },
-      exec: async (): Promise<(number | boolean)[]> =>
-        ops.map((op) => {
+      exec: async (): Promise<(number | boolean)[]> => {
+        if (this.onMultiExec) {
+          await this.onMultiExec();
+        }
+        return ops.map((op) => {
           if (op.type === 'incr') {
             const next = (this.bus.counts.get(op.key) ?? 0) + 1;
             this.bus.counts.set(op.key, next);
             return next;
           }
           return true;
-        }),
+        });
+      },
     };
     return chain;
   }
@@ -220,10 +271,23 @@ function sendRawHttp(port: number, rawRequest: string): Promise<string> {
 }
 
 describe('Snackpub server', () => {
-  it('requires REDIS_URL in production mode', async () => {
+  it('requires REDIS_URL in production mode and closes primary Redis client if duplicate connect fails', async () => {
     await expect(
       startServerAsync({ port: 0, host: '127.0.0.1', nodeEnv: 'production' }),
     ).rejects.toThrow('Redis must be configured');
+
+    const primary = new FakeRedisClient(new InMemoryRedisBus());
+    primary.failNextDuplicateConnect = true;
+    await expect(
+      startServerAsync({
+        port: 0,
+        host: '127.0.0.1',
+        redisURL: 'redis://in-memory.example:6379',
+        createRedisClient: () => primary as unknown as RedisClient,
+      }),
+    ).rejects.toThrow('redis connect failed');
+    expect(primary.quitCount).toBe(1);
+    expect(primary.isOpen).toBe(false);
   });
 
   it('routes Socket.IO channel lifecycle over WebSocket and HTTP polling and wires HTTP health and error paths', async () => {
@@ -268,6 +332,13 @@ describe('Snackpub server', () => {
       await c1JoinedRoom;
       c2.emit('subscribeChannel', { channel: 'snack-room', sender: 'device-2' });
       expect(await c1GotJoin).toEqual({ channel: 'snack-room', sender: 'device-2' });
+
+      // Malformed payloads are ignored without crashing or disconnecting the socket
+      for (const bad of [null, undefined, {}, { channel: '' }, { channel: 123 }]) {
+        c1.emit('subscribeChannel', bad);
+        c1.emit('message', bad);
+        c1.emit('unsubscribeChannel', bad);
+      }
 
       // message broadcast to peer only
       const c2GotMsg = waitForEvent<{ channel: string; message: object; sender: string }>(
@@ -411,13 +482,88 @@ describe('Snackpub server', () => {
       subA.isReady = true;
       expect(await httpGet(serverA.port, '/status/ready')).toEqual({ status: 200, body: 'Ready' });
 
-      // Remote-address rate limit: attach listeners before connecting so an immediate terminate is never missed
+      // Remote-address rate limit: pause Redis check until both early packets arrive on the server
+      let releaseEarlyCheck!: () => void;
+      pubA.onMultiExec = () => {
+        pubA.onMultiExec = undefined;
+        return new Promise<void>((done) => {
+          releaseEarlyCheck = done;
+        });
+      };
+      serverA.io.once('connection', (serverSocket) => {
+        serverSocket.once('message', () => releaseEarlyCheck());
+      });
+      const earlyEvents: string[] = [];
+      const earlyDone = new Promise<void>((resolve) => {
+        const onJoin = (e: { sender: string }): void => {
+          if (e.sender === 'dev-early') {
+            earlyEvents.push('join');
+          }
+        };
+        const onMsg = (e: { sender: string }): void => {
+          if (e.sender === 'dev-early') {
+            earlyEvents.push('message');
+            clientB.off('joinChannel', onJoin);
+            clientB.off('message', onMsg);
+            resolve();
+          }
+        };
+        clientB.on('joinChannel', onJoin);
+        clientB.on('message', onMsg);
+      });
+      const earlyClient = await harness.connect(serverA.port, {
+        extraHeaders: { 'cf-connecting-ip': '198.51.100.8' },
+      });
+      earlyClient.emit('subscribeChannel', { channel: 'cross-server', sender: 'dev-early' });
+      earlyClient.emit('message', {
+        channel: 'cross-server',
+        message: { early: true },
+        sender: 'dev-early',
+      });
+      await earlyDone;
+      expect(earlyEvents).toEqual(['join', 'message']);
+      earlyClient.disconnect();
+
+      // Track unexpected cross-server broadcasts from rate-limited sockets using a sentinel message
+      const unexpectedEvents: string[] = [];
+      const recordUnexpectedJoin = (e: { sender: string }): void => {
+        if (e.sender.startsWith('blocked-')) {
+          unexpectedEvents.push(`join:${e.sender}`);
+        }
+      };
+      const recordUnexpectedMsg = (e: { sender: string }): void => {
+        if (e.sender.startsWith('blocked-')) {
+          unexpectedEvents.push(`msg:${e.sender}`);
+        }
+      };
+      clientB.on('joinChannel', recordUnexpectedJoin);
+      clientB.on('message', recordUnexpectedMsg);
+
+      // Rate-limited IP: pause Redis check until early packets arrive so eventQueue blocking is deterministic
       const minuteBucket = Math.floor(Date.now() / 1000 / 60);
       for (const bucket of [minuteBucket, minuteBucket + 1]) {
         bus.counts.set(`snackpub:rate:remoteAddr:198.51.100.9:${bucket}`, 30);
       }
+      let releaseStubbornCheck!: () => void;
+      pubA.onMultiExec = () => {
+        pubA.onMultiExec = undefined;
+        return new Promise<void>((done) => {
+          releaseStubbornCheck = done;
+        });
+      };
+      serverA.io.once('connection', (serverSocket) => {
+        serverSocket.once('message', () => releaseStubbornCheck());
+      });
       const stubborn = harness.createSocket(serverA.port, {
         extraHeaders: { 'cf-connecting-ip': '198.51.100.9' },
+      });
+      stubborn.once('connect', () => {
+        stubborn.emit('subscribeChannel', { channel: 'cross-server', sender: 'blocked-ip' });
+        stubborn.emit('message', {
+          channel: 'cross-server',
+          message: { blocked: true },
+          sender: 'blocked-ip',
+        });
       });
       const [addrReason] = await new Promise<[string, string]>((resolve, reject) => {
         const onError = (e: Error): void => reject(e);
@@ -430,16 +576,21 @@ describe('Snackpub server', () => {
       });
       expect(addrReason).toBe('Too many requests.');
 
-      // Channel rate limit emits terminate and clears the fallback timer on disconnect
+      // Channel rate limit emits terminate once, does not join the room, and does not broadcast joinChannel
+      const chanClient = await harness.connect(serverA.port, {
+        extraHeaders: { 'cf-connecting-ip': '198.51.100.6' },
+      });
       for (const bucket of [minuteBucket, minuteBucket + 1]) {
-        bus.counts.set(`snackpub:rate:channels:${clientA.id}:${bucket}`, 30);
+        bus.counts.set(`snackpub:rate:channels:${chanClient.id}:${bucket}`, 30);
       }
-      const chanTerminate = waitForEvent<string>(clientA, 'terminate');
-      clientA.emit('subscribeChannel', { channel: 'overflow-room', sender: 'dev-a' });
+      const chanTerminate = waitForEvent<string>(chanClient, 'terminate');
+      chanClient.emit('subscribeChannel', { channel: 'cross-server', sender: 'blocked-chan' });
       expect(await chanTerminate).toBe('Too many channels.');
+      expect(serverA.io.of('/').adapter.rooms.get('cross-server')?.has(chanClient.id)).toBeFalsy();
+      chanClient.disconnect();
       clientA.disconnect();
 
-      // Fresh client for message rate limit so the prior terminate timer cannot race it
+      // Message rate limit emits terminate only once and blocks both offending and follow-up messages
       const msgClient = await harness.connect(serverA.port, {
         extraHeaders: { 'cf-connecting-ip': '198.51.100.3' },
       });
@@ -447,10 +598,41 @@ describe('Snackpub server', () => {
       for (const bucket of [msgBucket, msgBucket + 1]) {
         bus.counts.set(`snackpub:rate:messagesFairUsage:${msgClient.id}:${bucket}`, 6000);
       }
-      const msgTerminate = waitForEvent<string>(msgClient, 'terminate');
-      msgClient.emit('message', { channel: 'cross-server', message: { n: 1 }, sender: 'dev-msg' });
-      expect(await msgTerminate).toBe('Too many messages.');
-      msgClient.disconnect();
+      const msgTerminates: string[] = [];
+      msgClient.on('terminate', (reason: string) => msgTerminates.push(reason));
+      const msgDisconnected = waitForEvent<string>(msgClient, 'disconnect');
+      msgClient.emit('message', {
+        channel: 'cross-server',
+        message: { n: 1 },
+        sender: 'blocked-msg-1',
+      });
+      msgClient.emit('message', {
+        channel: 'cross-server',
+        message: { n: 2 },
+        sender: 'blocked-msg-2',
+      });
+      await msgDisconnected;
+
+      // Transient Redis error during rate-limit check fails open without crashing; also acts as sentinel
+      const probeClient = await harness.connect(serverA.port, {
+        extraHeaders: { 'cf-connecting-ip': '198.51.100.5' },
+      });
+      pubA.onMultiExec = () => {
+        pubA.onMultiExec = undefined;
+        return Promise.reject(new Error('transient redis failure'));
+      };
+      const sentinelReceived = waitForEvent<{ sender: string }>(clientB, 'message');
+      probeClient.emit('message', {
+        channel: 'cross-server',
+        message: { sentinel: true },
+        sender: 'dev-sentinel',
+      });
+      expect((await sentinelReceived).sender).toBe('dev-sentinel');
+      expect(unexpectedEvents).toEqual([]);
+      expect(msgTerminates).toEqual(['Too many messages.']);
+      clientB.off('joinChannel', recordUnexpectedJoin);
+      clientB.off('message', recordUnexpectedMsg);
+      probeClient.disconnect();
 
       // Redis error and reconnecting events are handled without throwing
       pubA.emit('error', new Error('transient'));
@@ -482,6 +664,15 @@ describe('Snackpub server', () => {
       expect(await bGotShutdownLeave).toEqual({ channel: 'cross-server', sender: 'dev-shutdown' });
       expect(pubA.quitCount).toBe(1);
       expect(subA.quitCount).toBe(1);
+
+      // Disconnected Redis client uses disconnect() instead of hanging on quit() during shutdown
+      const pubB = serverB.redisClients[0] as unknown as FakeRedisClient;
+      const subB = serverB.redisClients[1] as unknown as FakeRedisClient;
+      pubB.isReady = false;
+      await serverB.closeAsync();
+      expect(pubB.disconnectCount).toBe(1);
+      expect(pubB.quitCount).toBe(0);
+      expect(subB.quitCount).toBe(1);
     } finally {
       logSpy.mockRestore();
       await harness.cleanup();

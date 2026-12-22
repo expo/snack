@@ -103,112 +103,207 @@ export async function startServerAsync(
   };
 
   let rateLimiter: RateLimiter | null = null;
-  if (redisURL) {
-    const redisClient = createRedisClient({
-      url: redisURL,
-      socket: {
-        reconnectStrategy: (retries: number) => {
-          if (retries >= redisReconnectMaxRetries) {
-            void closeAsync();
-            return false;
-          }
-          return redisReconnectRetryDelayMs;
-        },
-      },
-    });
-    await redisClient.connect();
-
-    const redisSubscriptionClient = redisClient.duplicate();
-    await redisSubscriptionClient.connect();
-    io.adapter(createAdapter(redisClient, redisSubscriptionClient, { key: 'snackpub' }));
-    console.log('[RedisAdapter] Using redis adapter.');
-
-    redisClients.push(redisClient, redisSubscriptionClient);
-    rateLimiter = new RateLimiter(redisClient);
-    registerRedisClientErrorHandlers(redisClients, redisURL, redisReconnectRetryDelayMs);
-  }
-
-  io.on('connection', async (socket) => {
-    const remoteAddress =
-      getRemoteAddress(socket.request.headers, peerAddresses.get(socket.request)) ?? 'UNKNOWN';
-    console.log(`New connection from ${remoteAddress}`);
-
-    if (await rateLimiter?.hasExceededRemoteAddressRateAsync(remoteAddress)) {
-      terminateSocket(socket, 'Too many requests.', terminateDisconnectDelayMs);
-    }
-
-    socket.on('message', async (data) => {
-      if (await rateLimiter?.hasExceededMessagesRateAsync(remoteAddress, socket.id)) {
-        terminateSocket(socket, 'Too many messages.', terminateDisconnectDelayMs);
-      }
-
-      const { channel, message, sender } = data;
-      socket.to(channel).emit('message', { channel, message, sender });
-    });
-
-    socket.on('subscribeChannel', async (data) => {
-      debug('onSubscribeChannel', data);
-      if (await rateLimiter?.hasExceededChannelsRateAsync(remoteAddress, socket.id)) {
-        terminateSocket(socket, 'Too many channels.', terminateDisconnectDelayMs);
-      }
-
-      const { channel, sender } = data;
-      socket.join(channel);
-      socket.data.deviceId = sender;
-      debug('joinChannel', { channel, sender });
-      socket.to(channel).emit('joinChannel', { channel, sender });
-    });
-
-    socket.on('unsubscribeChannel', (data) => {
-      debug('onUnsubscribeChannel', data);
-      const { channel, sender } = data;
-      socket.leave(channel);
-      debug('leaveChannel', { channel, sender });
-      socket.to(channel).emit('leaveChannel', { channel, sender });
-    });
-
-    socket.on('disconnecting', () => {
-      const sender = socket.data.deviceId;
-      if (!sender) {
-        return;
-      }
-      for (const channel of socket.rooms) {
-        if (channel === socket.id) {
-          // Skip Socket.IO's implicit per-socket room when broadcasting leaveChannel
-          continue;
-        }
-        debug('leaveChannel', { channel, sender });
-        socket.to(channel).emit('leaveChannel', { channel, sender });
-      }
-    });
-  });
-
+  let redisPubClient: RedisClient | null = null;
   const engineHandler = engine.handler();
   const isReady = (): boolean => redisClients.every((client) => client.isReady);
-  server = Bun.serve<WebSocketData>({
-    port,
-    hostname: options.host,
-    idleTimeout: engineHandler.idleTimeout,
-    maxRequestBodySize: engineHandler.maxRequestBodySize,
-    websocket: engineHandler.websocket,
-    fetch(req, bunServer) {
-      const url = URL.parse(req.url);
-      if (!url) {
-        return new Response(null, { status: 400 });
-      }
-      const { pathname } = url;
-      if (pathname === '/socket.io/' || pathname === '/socket.io') {
-        if (!url.searchParams.get('sid')) {
-          const ip = bunServer.requestIP(req)?.address;
-          if (ip) {
-            requestAddresses.set(req, ip);
-          }
+
+  try {
+    if (redisURL) {
+      const redisClient = createRedisClient({
+        url: redisURL,
+        socket: {
+          reconnectStrategy: (retries: number) => {
+            if (retries >= redisReconnectMaxRetries) {
+              void closeAsync().catch((e) => {
+                debug('Error during shutdown after Redis reconnect exhaustion', e);
+              });
+              return false;
+            }
+            return redisReconnectRetryDelayMs;
+          },
+        },
+      });
+      registerRedisClientErrorHandlers(redisClient, redisURL, redisReconnectRetryDelayMs);
+      redisClients.push(redisClient);
+      await redisClient.connect();
+
+      const redisSubscriptionClient = redisClient.duplicate();
+      registerRedisClientErrorHandlers(
+        redisSubscriptionClient,
+        redisURL,
+        redisReconnectRetryDelayMs,
+      );
+      redisClients.push(redisSubscriptionClient);
+      await redisSubscriptionClient.connect();
+
+      io.adapter(createAdapter(redisClient, redisSubscriptionClient, { key: 'snackpub' }));
+      console.log('[RedisAdapter] Using redis adapter.');
+
+      redisPubClient = redisClient;
+      rateLimiter = new RateLimiter(redisClient);
+    }
+
+    const activeRateLimiter = rateLimiter;
+    const activePubClient = redisPubClient;
+    const broadcastTo = (
+      socket: SnackpubSocket,
+      channel: string,
+    ): ReturnType<SnackpubSocket['to']> =>
+      // Skip RedisAdapter.publish() while Redis is disconnected so unawaited publishes never reject
+      activePubClient && !activePubClient.isReady ? socket.local.to(channel) : socket.to(channel);
+
+    io.on('connection', (socket) => {
+      const remoteAddress =
+        getRemoteAddress(socket.request.headers, peerAddresses.get(socket.request)) ?? 'UNKNOWN';
+      console.log(`New connection from ${remoteAddress}`);
+
+      let terminated = false;
+      const terminate = (reason: string): void => {
+        if (terminated) {
+          return;
         }
-        return engine.handleRequest(req, bunServer);
-      }
-      return handleHttpRequest(req, url, isReady);
-    },
-  });
+        terminated = true;
+        terminateSocket(socket, reason, terminateDisconnectDelayMs);
+      };
+
+      // Register listeners synchronously and serialize per-socket events behind the connection
+      // rate-limit check so early subscribeChannel/message packets are never dropped or reordered
+      let eventQueue: Promise<void> = activeRateLimiter
+        ? checkRateLimitAsync(
+            () => activeRateLimiter.hasExceededRemoteAddressRateAsync(remoteAddress),
+            'connection',
+          ).then((exceeded) => {
+            if (exceeded && socket.connected) {
+              terminate('Too many requests.');
+            }
+          })
+        : Promise.resolve();
+
+      const enqueue = (handler: () => Promise<void> | void): void => {
+        if (terminated || !socket.connected) {
+          return;
+        }
+        eventQueue = eventQueue.then(async () => {
+          if (terminated || !socket.connected) {
+            return;
+          }
+          try {
+            await handler();
+          } catch (e) {
+            debug('Socket event handler error', e);
+          }
+        });
+      };
+
+      socket.on('message', (data) => {
+        if (!isValidChannelPayload(data)) {
+          return;
+        }
+        enqueue(async () => {
+          if (
+            activeRateLimiter &&
+            (await checkRateLimitAsync(
+              () => activeRateLimiter.hasExceededMessagesRateAsync(remoteAddress, socket.id),
+              'message',
+            ))
+          ) {
+            terminate('Too many messages.');
+            return;
+          }
+          if (terminated || !socket.connected) {
+            return;
+          }
+
+          const { channel, message, sender } = data;
+          broadcastTo(socket, channel).emit('message', { channel, message, sender });
+        });
+      });
+
+      socket.on('subscribeChannel', (data) => {
+        if (!isValidChannelPayload(data)) {
+          return;
+        }
+        enqueue(async () => {
+          debug('onSubscribeChannel', data);
+          if (
+            activeRateLimiter &&
+            (await checkRateLimitAsync(
+              () => activeRateLimiter.hasExceededChannelsRateAsync(remoteAddress, socket.id),
+              'subscribeChannel',
+            ))
+          ) {
+            terminate('Too many channels.');
+            return;
+          }
+          if (terminated || !socket.connected) {
+            return;
+          }
+
+          const { channel, sender } = data;
+          socket.join(channel);
+          socket.data.deviceId = sender;
+          debug('joinChannel', { channel, sender });
+          broadcastTo(socket, channel).emit('joinChannel', { channel, sender });
+        });
+      });
+
+      socket.on('unsubscribeChannel', (data) => {
+        if (!isValidChannelPayload(data)) {
+          return;
+        }
+        enqueue(() => {
+          debug('onUnsubscribeChannel', data);
+          const { channel, sender } = data;
+          socket.leave(channel);
+          debug('leaveChannel', { channel, sender });
+          broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
+        });
+      });
+
+      socket.on('disconnecting', () => {
+        const sender = socket.data.deviceId;
+        if (!sender) {
+          return;
+        }
+        for (const channel of socket.rooms) {
+          if (channel === socket.id) {
+            // Skip Socket.IO's implicit per-socket room when broadcasting leaveChannel
+            continue;
+          }
+          debug('leaveChannel', { channel, sender });
+          broadcastTo(socket, channel).emit('leaveChannel', { channel, sender });
+        }
+      });
+    });
+
+    server = Bun.serve<WebSocketData>({
+      port,
+      hostname: options.host,
+      idleTimeout: engineHandler.idleTimeout,
+      maxRequestBodySize: engineHandler.maxRequestBodySize,
+      websocket: engineHandler.websocket,
+      fetch(req, bunServer) {
+        const url = URL.parse(req.url);
+        if (!url) {
+          return new Response(null, { status: 400 });
+        }
+        const { pathname } = url;
+        if (pathname === '/socket.io/' || pathname === '/socket.io') {
+          if (!url.searchParams.get('sid')) {
+            const ip = bunServer.requestIP(req)?.address;
+            if (ip) {
+              requestAddresses.set(req, ip);
+            }
+          }
+          return engine.handleRequest(req, bunServer);
+        }
+        return handleHttpRequest(req, url, isReady);
+      },
+    });
+  } catch (e) {
+    await closeAsync();
+    throw e;
+  }
 
   return {
     server,
@@ -225,25 +320,26 @@ function registerShutdownHandlers(closeAsync: () => Promise<void>): void {
       console.log(
         `Received ${receivedSignal}; the HTTP server is shutting down and draining existing connections`,
       );
-      void closeAsync();
+      void closeAsync().catch((e) => {
+        console.error('Error during shutdown', e);
+        process.exit(1);
+      });
     });
   }
 }
 
 function registerRedisClientErrorHandlers(
-  redisClients: RedisClient[],
+  redisClient: RedisClient,
   redisURL: string,
   retryDelayMs: number,
 ): void {
-  for (const redisClient of redisClients) {
-    redisClient.on('error', (e) => {
-      // node-redis emits errors even while reconnecting; reconnectStrategy governs shutdown
-      debug('Redis client error', e);
-    });
-    redisClient.on('reconnecting', () => {
-      debug(`Reconnecting to Redis server in ${retryDelayMs}ms - redisURL[${redisURL}]`);
-    });
-  }
+  redisClient.on('error', (e) => {
+    // node-redis emits errors even while reconnecting; reconnectStrategy governs shutdown
+    debug('Redis client error', e);
+  });
+  redisClient.on('reconnecting', () => {
+    debug(`Reconnecting to Redis server in ${retryDelayMs}ms - redisURL[${redisURL}]`);
+  });
 }
 
 async function shutdownAsync(
@@ -256,7 +352,51 @@ async function shutdownAsync(
   if (server) {
     await server.stop(true);
   }
-  await Promise.all(redisClients.map((redisClient) => redisClient.quit()));
+  await Promise.all(redisClients.map(closeRedisClientAsync));
+}
+
+async function closeRedisClientAsync(redisClient: RedisClient): Promise<void> {
+  if (!redisClient.isOpen) {
+    return;
+  }
+  if (redisClient.isReady) {
+    try {
+      await redisClient.quit();
+      return;
+    } catch (e) {
+      debug('Redis quit error during shutdown', e);
+    }
+  }
+  if (redisClient.isOpen) {
+    try {
+      await redisClient.disconnect();
+    } catch (e) {
+      debug('Redis disconnect error during shutdown', e);
+    }
+  }
+}
+
+async function checkRateLimitAsync(
+  check: () => Promise<boolean>,
+  operation: string,
+): Promise<boolean> {
+  try {
+    return await check();
+  } catch (e) {
+    // Fail open on transient Redis errors so reconnectStrategy can recover without crashing pods
+    debug(`RateLimiter error during ${operation}`, e);
+    return false;
+  }
+}
+
+function isValidChannelPayload(data: unknown): data is { channel: string } {
+  return (
+    data != null &&
+    typeof data === 'object' &&
+    'channel' in data &&
+    typeof (data as { channel: unknown }).channel === 'string' &&
+    (data as { channel: string }).channel.length > 0
+  );
 }
 
 function terminateSocket(socket: SnackpubSocket, reason: string, disconnectDelayMs: number): void {

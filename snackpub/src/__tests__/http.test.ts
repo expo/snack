@@ -37,10 +37,16 @@ describe('http', () => {
     expect(getRemoteAddress({ 'x-real-ip': '10.0.0.2', 'x-forwarded-for': '10.0.0.3' })).toBe(
       '10.0.0.2',
     );
-    expect(getRemoteAddress({ 'x-forwarded-for': '10.0.0.1, 10.0.0.2' })).toBe('10.0.0.1');
-    expect(getRemoteAddress({ 'x-forwarded-for': ['10.0.0.4, 10.0.0.5', '10.0.0.6'] })).toBe(
+    expect(getRemoteAddress({ 'x-forwarded-for': ' 10.0.0.1 , 10.0.0.2' })).toBe('10.0.0.1');
+    expect(getRemoteAddress({ 'x-forwarded-for': [' 10.0.0.4, 10.0.0.5', '10.0.0.6'] })).toBe(
       '10.0.0.4',
     );
+    expect(
+      getRemoteAddress(
+        { 'cf-connecting-ip': '', 'x-real-ip': '   ', 'x-forwarded-for': ', 10.0.0.2' },
+        '127.0.0.1',
+      ),
+    ).toBe('127.0.0.1');
     expect(getRemoteAddress({ host: 'example.com' }, '127.0.0.1')).toBe('127.0.0.1');
     expect(getRemoteAddress({})).toBeUndefined();
   });
