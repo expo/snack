@@ -19,4 +19,4 @@ export const versions: Record<SDKVersion, boolean> = {
 };
 
 export const DEFAULT_SDK_VERSION: SDKVersion = defaultSdkVersion;
-export const TEST_SDK_VERSION: SDKVersion = '56.0.0';
+export const TEST_SDK_VERSION: SDKVersion = '58.0.0';
