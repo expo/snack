@@ -145,6 +145,8 @@ export default ({
                   {
                     // Disable the implicit plugin-transform-runtime and add ourselves in the plugins list
                     enableBabelRuntime: false,
+                    // Use the newer codegen in the plugins list, which understands `CodegenTypes.Float`
+                    disableStaticViewConfigsCodegen: true,
                   },
                 ],
               ],
@@ -154,6 +156,9 @@ export default ({
                 require.resolve('babel-plugin-syntax-hermes-parser'),
                 require.resolve('@babel/plugin-transform-class-static-block'),
                 require.resolve('@babel/plugin-transform-export-namespace-from'),
+                // Keep this below 0.85. Later versions generate code that needs `colorAttribute` from the
+                // React Native version that the package asks for, and versions before 0.85 lack it.
+                require.resolve('@react-native/babel-plugin-codegen'),
                 [
                   require.resolve('@babel/plugin-transform-runtime'),
                   {

@@ -227,6 +227,31 @@ it('runs a static class block after the static fields above it', async () => {
   expect(runBundle(code).fixture).toEqual({ names: ['triangle', 'square'], sides: 4 });
 });
 
+it('gives a native component the view config for its TypeScript props', async () => {
+  fixture.writeManifest({ main: 'BoxNativeComponent.ts' });
+  fixture.write(
+    'BoxNativeComponent.ts',
+    `import { codegenNativeComponent } from 'react-native';
+    import type { CodegenTypes, ColorValue, ViewProps } from 'react-native';
+    interface NativeProps extends ViewProps { minX?: CodegenTypes.Float; tint?: ColorValue }
+    export default codegenNativeComponent<NativeProps>('Box');`,
+  );
+  // Every React Native version has processColor, unlike the `colorAttribute` that newer codegen uses
+  const processColor = 'node_modules/react-native/Libraries/StyleSheet/processColor.js';
+  fixture.write(processColor, 'exports.default = "processColor";');
+  const files = await bundleFixturePackage({ platforms: ['ios'] });
+  const { fixture: component } = runBundle(files.ios['bundle.js'], {
+    'react-native': {},
+    'react-native/Libraries/NativeComponent/NativeComponentRegistry': {
+      get: (_name: string, viewConfig: () => unknown) => viewConfig(),
+    },
+  });
+  expect(component.default).toEqual({
+    uiViewClassName: 'Box',
+    validAttributes: { minX: true, tint: { process: 'processColor' } },
+  });
+});
+
 it.each([false, true])('uses Babel for worklets with noxcturnal set to %s', async (noxcturnal) => {
   fixture.write('index.js', 'module.exports = function worklet() { "worklet"; return 42; };');
   const files = await bundleFixturePackage({
