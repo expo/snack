@@ -5,6 +5,7 @@ import type { BundleRequest } from './parseRequest';
 import resolveDependencies from './resolveDependencies';
 import {
   PackageNotFoundError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../shared/errors';
@@ -75,6 +76,10 @@ function logServeError(pkg: Package, error: unknown): void {
   }
   if (error instanceof UnsupportedVersionPackageError) {
     logger.warn({ pkg, error }, 'package has unsupported dependency version');
+    return;
+  }
+  if (error instanceof PackageTooLargeError) {
+    logger.warn({ pkg, error }, 'package exceeds the build output limit');
     return;
   }
   logger.error(

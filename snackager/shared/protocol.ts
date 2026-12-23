@@ -1,6 +1,10 @@
 import type { Writable } from 'node:stream';
 
-import { UnbundleablePackageError, UnsupportedVersionPackageError } from './errors';
+import {
+  PackageTooLargeError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from './errors';
 import type { Package } from './types';
 
 export type BuildJob = {
@@ -108,6 +112,8 @@ export function buildError(header: Header): Error {
       return new UnbundleablePackageError(message, { retryable: header.retryable !== false });
     case 'UnsupportedVersionPackageError':
       return new UnsupportedVersionPackageError(message);
+    case 'PackageTooLargeError':
+      return new PackageTooLargeError(message);
     default:
       return new Error(message);
   }

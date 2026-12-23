@@ -2,6 +2,7 @@ import { expect, it, mock, spyOn } from 'bun:test';
 
 import {
   PackageNotFoundError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../../shared/errors';
@@ -86,6 +87,11 @@ it.each([
     error: new UnsupportedVersionPackageError('Unsupported specifier'),
     level: 'warn',
     message: 'package has unsupported dependency version',
+  },
+  {
+    error: new PackageTooLargeError('Import single fonts'),
+    level: 'warn',
+    message: 'package exceeds the build output limit',
   },
   {
     error: new Error('Upload failed'),

@@ -8,6 +8,7 @@ import { spyOnFetch } from '../../../../shared/__tests__/helpers/spyOnFetch';
 import getCachePrefix from '../../cache-busting';
 import config from '../../config';
 import {
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../../shared/errors';
@@ -130,6 +131,12 @@ describe('the log line that ends a build', () => {
           `Unsupported specifier "file:./local" for dependency in ${name}`,
         ),
       ),
+    },
+    {
+      when: 'when the package is too large',
+      outcome: 'package-error',
+      durationMs: 103,
+      buildPackage: build(new PackageTooLargeError('Import single fonts')),
     },
     {
       when: 'when a dependency install fails',

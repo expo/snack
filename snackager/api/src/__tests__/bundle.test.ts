@@ -4,6 +4,7 @@ import process from 'node:process';
 import {
   CachedBuildError,
   PackageNotFoundError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../shared/errors';
@@ -38,6 +39,11 @@ it.each([
     status: 422,
     hint: 'Unsupported specifier file:./local',
   },
+  {
+    error: new PackageTooLargeError('Import single fonts'),
+    status: 422,
+    hint: /^Import single fonts$/,
+  },
 ])(
   'returns $status with guidance and no-store, skipping Sentry for $error.name',
   async ({ error, status, hint }) => {
@@ -46,7 +52,7 @@ it.each([
     expect(response.headers.get('cache-control')).toBe('no-store');
     const body = await response.text();
     expect(body).toContain(error.message);
-    expect(body).toContain(hint);
+    expect(body).toMatch(hint);
     expect(reportError).not.toHaveBeenCalled();
   },
 );

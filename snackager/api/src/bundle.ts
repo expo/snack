@@ -1,6 +1,7 @@
 import {
   CachedBuildError,
   PackageNotFoundError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../shared/errors';
@@ -51,7 +52,7 @@ function toErrorResponse(e: unknown, request: BundleRequest, pathAndQuery: strin
       { status: 422, headers: noStoreHeaders },
     );
   }
-  if (e instanceof UnsupportedVersionPackageError) {
+  if (e instanceof UnsupportedVersionPackageError || e instanceof PackageTooLargeError) {
     return new Response(message, { status: 422, headers: noStoreHeaders });
   }
   // Skip a replayed build failure, which the request that ran the build reported
