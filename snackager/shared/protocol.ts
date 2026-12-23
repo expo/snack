@@ -22,6 +22,7 @@ export type BuildJob = {
 export const MiB = 1024 * 1024;
 export const maxJobBytes = MiB;
 export const maxOutputBytes = 64 * MiB;
+export const maxOutputFiles = 2000;
 const maxHeaderBytes = 64 * 1024;
 
 export type Header = { type: string; [field: string]: unknown };

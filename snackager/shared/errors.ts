@@ -23,7 +23,8 @@ export class UnsupportedVersionPackageError extends Error {
   }
 }
 
-// A package whose output exceeds the build limit, with a message that says how to import less of it
+// A package that exceeds the limit on a build's downloads or output, with a message that says what
+// to do instead
 export class PackageTooLargeError extends Error {
   static {
     this.prototype.name = 'PackageTooLargeError';

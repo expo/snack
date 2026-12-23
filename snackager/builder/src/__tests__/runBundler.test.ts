@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
 
+import { PackageTooLargeError } from '../../../shared/errors';
 import { MiB } from '../../../shared/protocol';
 import type { BuildJob } from '../runBuild';
 
@@ -203,24 +204,23 @@ it('fails the build when the launcher cannot start', async () => {
 it.each([
   {
     event: "a limit destroys the launcher's stdin",
-    fail: (child: ChildProcess) =>
-      child.stdin!.destroy(new Error('Tarball downloads exceed 256 MiB.')),
-    error: 'Tarball downloads exceed 256 MiB.',
+    fail: (child: ChildProcess, error: Error) => child.stdin!.destroy(error),
+    error: new PackageTooLargeError('Installing this package downloads more than 256 MiB'),
   },
   {
     event: 'the launcher reports an error after it started',
-    fail: (child: ChildProcess) => child.emit('error', new Error('kill EPERM')),
-    error: 'kill EPERM',
+    fail: (child: ChildProcess, error: Error) => child.emit('error', error),
+    error: new Error('kill EPERM'),
   },
 ])('stops the build and deletes its sandbox when $event', async ({ fail, error }) => {
   scenario = 'wait';
   onSpawn = (child) =>
     child.stderr?.on('data', (chunk: Buffer) => {
       if (chunk.toString().includes('waiting')) {
-        fail(child);
+        fail(child, error);
       }
     });
-  await expect(runBundler(job, new AbortController().signal)).rejects.toThrow(error);
+  await expect(runBundler(job, new AbortController().signal)).rejects.toBe(error);
   expectSandboxDeleted();
 });
 

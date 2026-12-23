@@ -155,7 +155,11 @@ it('aborts the job once its tarball downloads exceed 256 MiB in all', async () =
   });
   expect((await bundler.next()).header).toEqual({ type: 'end', id: 2 });
   bundler.send({ type: 'tarball', id: 3, name: 'fixture', spec: '1.0.0' });
-  await expect(bundler.next()).rejects.toThrow('Tarball downloads exceed 256 MiB.');
+  await expect(bundler.next()).rejects.toMatchObject({
+    name: 'PackageTooLargeError',
+    message:
+      'Installing this package downloads more than 256 MiB of npm packages, the limit for one build. Try a smaller package. An older version may also fit.',
+  });
 });
 
 it('stops a download without replying when the job is cancelled', async () => {

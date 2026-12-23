@@ -74,7 +74,7 @@ function logServeError(pkg: Package, error: unknown): void {
     return;
   }
   if (error instanceof PackageTooLargeError) {
-    logger.warn({ pkg, error }, 'package exceeds the build output limit');
+    logger.warn({ pkg, error }, 'package exceeds a build size limit');
     return;
   }
   logger.error(

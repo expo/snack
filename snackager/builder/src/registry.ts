@@ -4,7 +4,7 @@ import { createRegistry, type Pkg } from 'smolpm';
 import { classifyInstallFailure } from './installFailure';
 import { describeFailure, type Frame, maxJobBytes, MiB, writeFrame } from '../../shared/protocol';
 import { registry as registryUrl } from '../../shared/settings';
-import { UnbundleablePackageError } from '../../shared/errors';
+import { PackageTooLargeError, UnbundleablePackageError } from '../../shared/errors';
 
 // @expo/webpack-config@0.17.4 makes more than 1,197 lookups, and expo@59.0.5 makes 837 downloads
 // because the install that adds webpack's missing modules downloads every package again
@@ -54,7 +54,11 @@ export async function* serveRegistry(
           bytes += chunk.length;
           if (bytes > 256 * MiB) {
             // A limit violation must abort the job even for an optional dependency
-            stdin.destroy(new Error('Tarball downloads exceed 256 MiB.'));
+            stdin.destroy(
+              new PackageTooLargeError(
+                'Installing this package downloads more than 256 MiB of npm packages, the limit for one build. Try a smaller package. An older version may also fit.',
+              ),
+            );
             return;
           }
           for (let i = 0; i < chunk.length; i += MiB) {

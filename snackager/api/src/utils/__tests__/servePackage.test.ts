@@ -85,7 +85,7 @@ it.each([
   {
     error: new PackageTooLargeError('Import single fonts'),
     level: 'warn',
-    message: 'package exceeds the build output limit',
+    message: 'package exceeds a build size limit',
   },
   {
     error: new Error('Upload failed'),
