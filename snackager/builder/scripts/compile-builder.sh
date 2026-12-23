@@ -13,8 +13,9 @@ compile src/supervisor.ts --outfile build/builder/snackager-supervisor
 # webpack and Babel resolve these modules by path at runtime.
 set -- src/bundler.ts src/bundler/assetLoader.ts src/bundler/transformLoader.ts
 for module in babel-loader @babel/preset-typescript @react-native/babel-preset \
-  babel-plugin-syntax-hermes-parser @babel/plugin-transform-export-namespace-from \
-  @babel/plugin-transform-runtime react-native-reanimated/plugin; do
+  babel-plugin-syntax-hermes-parser @babel/plugin-transform-class-static-block \
+  @babel/plugin-transform-export-namespace-from @babel/plugin-transform-runtime \
+  react-native-reanimated/plugin; do
   set -- "$@" "$(bun -p "require.resolve('$module', {paths: ['./src/bundler']})")"
 done
 compile "$@" --outfile build/builder/snackager-bundler
