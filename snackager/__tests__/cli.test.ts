@@ -48,7 +48,7 @@ it('bundles the package for the requested platforms into a fresh directory with 
   fs.mkdirSync(workdir);
   fs.writeFileSync(path.join(workdir, 'stale.js'), '');
   packageBundle.mockResolvedValue({
-    ios: { 'bundle.js': Buffer.from('require("react")'), 'assets/icon.png': Buffer.from('PNG') },
+    ios: { 'bundle.js': Buffer.from('require("react")'), 'assets/0a/icon.png': Buffer.from('PNG') },
   });
   const info = spyOn(logger, 'info').mockImplementation(() => true);
   process.argv = [argv[0], 'cli.js', 'fixture@1.0.0', 'ios'];
@@ -68,7 +68,7 @@ it('bundles the package for the requested platforms into a fresh directory with 
   expect(release).toHaveBeenCalledTimes(1);
   expect(fs.readdirSync(workdir).sort()).toEqual(['ios-assets', 'ios-bundle.js']);
   expect(fs.readFileSync(path.join(workdir, 'ios-bundle.js'), 'utf8')).toBe('require("react")');
-  expect(fs.readFileSync(path.join(workdir, 'ios-assets', 'icon.png'), 'utf8')).toBe('PNG');
+  expect(fs.readFileSync(path.join(workdir, 'ios-assets', '0a', 'icon.png'), 'utf8')).toBe('PNG');
   expect(info).toHaveBeenCalledWith(
     { file: path.join(workdir, 'ios-bundle.js'), externals: ['react'], size: 16 },
     'wrote file to ios-bundle.js',

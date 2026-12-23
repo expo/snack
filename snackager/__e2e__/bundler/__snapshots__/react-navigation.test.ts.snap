@@ -89,22 +89,43 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
 {
   "files": {
     "android": {
-      "assets/src_views_assets_backicon.png": {
+      "assets/[hash]/lib_module_views_assets_backicon.png": {
         "size": 0,
       },
-      "assets/src_views_assets_backicon@1.5x.png": {
+      "assets/[hash]/lib_module_views_assets_backiconmask.png": {
         "size": 0,
       },
-      "assets/src_views_assets_backicon@2x.png": {
+      "assets/[hash]/src_views_assets_backicon.png": {
         "size": 0,
       },
-      "assets/src_views_assets_backicon@3x.png": {
+      "assets/[hash]/src_views_assets_backicon.png (2)": {
         "size": 0,
       },
-      "assets/src_views_assets_backicon@4x.png": {
+      "assets/[hash]/src_views_assets_backicon@1.5x.png": {
         "size": 0,
       },
-      "assets/src_views_assets_backiconmask.png": {
+      "assets/[hash]/src_views_assets_backicon@1.5x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@2x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@2x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@3x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@3x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@4x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backicon@4x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/src_views_assets_backiconmask.png": {
         "size": 0,
       },
       "bundle.js": {
@@ -123,24 +144,6 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
       },
     },
     "ios": {
-      "assets/src_views_assets_backicon.png": {
-        "size": 0,
-      },
-      "assets/src_views_assets_backicon@1.5x.png": {
-        "size": 0,
-      },
-      "assets/src_views_assets_backicon@2x.png": {
-        "size": 0,
-      },
-      "assets/src_views_assets_backicon@3x.png": {
-        "size": 0,
-      },
-      "assets/src_views_assets_backicon@4x.png": {
-        "size": 0,
-      },
-      "assets/src_views_assets_backiconmask.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@react-native-community/masked-view",
@@ -157,12 +160,6 @@ exports[`creates bundle for @react-navigation/stack 1`] = `
       },
     },
     "web": {
-      "assets/lib_module_views_assets_backicon.png": {
-        "size": 0,
-      },
-      "assets/lib_module_views_assets_backiconmask.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@react-navigation/native",
@@ -194,55 +191,85 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
 {
   "files": {
     "android": {
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon.png (2)": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon.png (3)": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png (2)": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png (2)": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png (2)": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png": {
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png (3)": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png (2)": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png": {
+        "size": 0,
+      },
+      "assets/[hash]/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png (2)": {
         "size": 0,
       },
       "bundle.js": {
@@ -260,57 +287,6 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
       },
     },
     "ios": {
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon@4x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon@4x.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@react-navigation/native",
@@ -326,39 +302,6 @@ exports[`creates bundle for @react-navigation/stack@7.0.0-rc.15 1`] = `
       },
     },
     "web": {
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_backiconmask.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_clearicon@4x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@2x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@3x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_closeicon@4x.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnavigation_elements_lib_module_assets_searchicon.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@react-navigation/native",
@@ -390,22 +333,22 @@ exports[`externalizes references to react-native-gesture-handler/DrawerLayout 1`
 {
   "files": {
     "ios": {
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backicon.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backicon.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backicon@1.5x.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backicon@1.5x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backicon@2x.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backicon@2x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backicon@3x.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backicon@3x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backicon@4x.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backicon@4x.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnavigationstack_lib_module_views_assets_backiconmask.png": {
+      "assets/[hash]/node_modules_reactnavigationstack_lib_module_views_assets_backiconmask.png": {
         "size": 0,
       },
       "bundle.js": {

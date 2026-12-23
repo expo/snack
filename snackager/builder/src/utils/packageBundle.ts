@@ -132,6 +132,13 @@ async function packageBundleUnsafe({
   // the API lists as peers, since the runtime resolves them from the Snack's dependencies.
   const shareFirebase =
     firebase && Object.values(firebase.externals).every(([peer]) => externals.includes(peer));
+  // Keep one copy of each asset, in one platform's folder, and load it from there on every platform.
+  // Choose the platform by name, since the API lists platforms in an order that varies.
+  const [assetPlatform] = validEntries.map(({ platform }) => platform).sort();
+  const assets = {
+    path: `/${assetPlatform}/assets`,
+    publicPath: `${base}-${assetPlatform}/assets`,
+  };
   const configs = validEntries.map(({ entry, platform }, index) => ({
     // Compile the platforms one after another, so each reuses the Babel output of the ones before
     name: platform,
@@ -146,6 +153,7 @@ async function packageBundleUnsafe({
         library: request,
         publicPath: `${base}-${platform}`,
       },
+      assets,
       externals,
       firebase: shareFirebase ? firebase : undefined,
       platform,

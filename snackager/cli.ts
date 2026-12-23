@@ -69,9 +69,7 @@ export async function main(): Promise<void> {
     Object.keys(files[platform]).forEach((file) => {
       const filePath = path.join(workdir, `${platform}-${file}`);
       const buffer = files[platform][file];
-      if (!fs.existsSync(path.dirname(filePath))) {
-        fs.mkdirSync(path.dirname(filePath));
-      }
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(filePath, buffer as unknown as Uint8Array);
       const info = getBundleInfo(filePath, buffer);
       logger.info({ file: filePath, ...info }, `wrote file to ${path.basename(filePath)}`);

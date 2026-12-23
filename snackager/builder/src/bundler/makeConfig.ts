@@ -1,6 +1,7 @@
 import fs from 'fs';
 import uniq from 'lodash/uniq';
 import { builtinModules } from 'node:module';
+import path from 'node:path';
 import process from 'node:process';
 import snackRequireContext = require('snack-require-context/snackager');
 import TerserPlugin from 'terser-webpack-plugin';
@@ -27,6 +28,8 @@ type Options = {
     // TODO: check if other properties are required
     publicPath?: string; // from ./utils/packageBundle
   };
+  // Folder for the assets and the URL that serves it, which a build's platforms share
+  assets: { path: string; publicPath: string };
   externals: string[];
   firebase?: FirebaseBundle;
   platform: string;
@@ -47,6 +50,7 @@ export default ({
   packageRoot,
   entry,
   output,
+  assets,
   externals,
   firebase,
   platform,
@@ -157,7 +161,13 @@ export default ({
           test: /\.(bmp|gif|jpg|jpeg|png|svg|mp4|ttf|otf)$/,
           use: {
             loader: assetLoader,
-            options: { platform, root, packageRoot: resolvedPackageRoot },
+            options: {
+              platform,
+              root,
+              packageRoot: resolvedPackageRoot,
+              outputPath: path.relative(output.path, assets.path),
+              publicPath: assets.publicPath,
+            },
           },
         },
       ],

@@ -19,6 +19,8 @@ Use Atlantis for each Terraform change. Each deployment from the [Snack workflow
 
 To roll back the Snackager API, run `kubectl -n ENVIRONMENT rollout undo deployment/snackager`. To roll back the Snackager builder alone, send its traffic to the previous revision with `gcloud run services update-traffic snackager-builder-ENVIRONMENT --region=us-central1 --to-revisions=REVISION=100`. Later deployments add revisions that receive no traffic until `gcloud run services update-traffic snackager-builder-ENVIRONMENT --region=us-central1 --to-latest` restores it.
 
+The Snackager builder needs a Snackager API that uploads each `bundle.js` after the files it loads. Before rolling the API back to a release that uploads them together, roll back the builder to a release that keeps each platform’s assets in its own folder, then wait six minutes for its running builds to finish. To go forward again, deploy the API before sending traffic to the newer builder.
+
 ## Comparison
 
 After deploying the API to staging, check `/status`, `/version` and CORS through the load balancer. Verify that Sentry reports errors under the deployed revision. Check the load balancer logs for HTTP 502 responses when it reuses idle connections.

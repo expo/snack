@@ -81,6 +81,7 @@ async function compileFor(
     platform,
     externals: [],
     output: { path: `/${platform}`, filename: 'bundle.js', library: 'fixture' },
+    assets: { path: '/ios/assets', publicPath: '/assets' },
     minifiedSources,
   });
   // Capture sources before webpack replaces them with size-only placeholders after emission

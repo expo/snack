@@ -31,6 +31,7 @@ function externalsFunction(expoRouterPlugin: boolean): (request?: string) => Pro
     platform: 'ios',
     externals: [],
     output: { path: '/ios', filename: 'bundle.js', library: 'fixture' },
+    assets: { path: '/ios/assets', publicPath: '/assets' },
     expoRouterPlugin,
   });
   const external = Array.isArray(externals) && externals.find((item) => typeof item === 'function');

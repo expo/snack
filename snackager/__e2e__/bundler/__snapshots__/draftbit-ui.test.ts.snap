@@ -4,28 +4,28 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
 {
   "files": {
     "android": {
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowup.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowup.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_close.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_light_icons_close.png": {
         "size": 0,
       },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_tick.png": {
+      "assets/[hash]/node_modules_reactnativedropdownpicker_src_themes_light_icons_tick.png": {
         "size": 0,
       },
       "bundle.js": {
@@ -60,30 +60,6 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
       },
     },
     "ios": {
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowup.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_close.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_tick.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@expo/vector-icons",
@@ -115,30 +91,6 @@ exports[`creates bundle for @draftbit/ui@52.0.5 1`] = `
       },
     },
     "web": {
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowdown.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_arrowup.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_close.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_dark_icons_tick.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowdown.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_arrowup.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_close.png": {
-        "size": 0,
-      },
-      "assets/node_modules_reactnativedropdownpicker_src_themes_light_icons_tick.png": {
-        "size": 0,
-      },
       "bundle.js": {
         "externals": [
           "@expo/vector-icons",
