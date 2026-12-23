@@ -76,7 +76,11 @@ const transformLoader: LoaderDefinitionFunction<{ caller: { platform: string } }
     let result;
     try {
       const pipeline = createPipeline(isWeb, version && !inlineAsync ? version : undefined);
-      result = transform(source, this.resourcePath, pipeline);
+      result = transform(source, this.resourcePath, pipeline, {
+        // React Native packages routinely publish JSX in .js files.
+        parser:
+          source.includes('@flow') || /\.(?:[cm]?ts|tsx)$/.test(this.resourcePath) ? 'auto' : 'jsx',
+      });
     } catch {
       // Let Babel parse unsupported syntax and report errors in the original source
     }

@@ -119,7 +119,7 @@ export default ({
     module: {
       rules: [
         {
-          test: /\.[cm]?(js|tsx?)$/,
+          test: /\.[cm]?(jsx?|tsx?)$/,
           dependency: notByUrl,
           type: 'javascript/auto',
           parser: {
@@ -128,7 +128,7 @@ export default ({
           },
         },
         {
-          test: /\.[cm]?(js|tsx?)$/,
+          test: /\.[cm]?(jsx?|tsx?)$/,
           dependency: notByUrl,
           use: {
             loader: scriptLoader,

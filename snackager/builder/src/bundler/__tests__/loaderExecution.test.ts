@@ -146,6 +146,19 @@ it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () 
   expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
 });
 
+it.each(['js', 'jsx'])('transforms JSX in .%s files alongside static blocks', async (ext) => {
+  fixture.writeManifest({ main: './entry.' + ext });
+  fixture.write(
+    'entry.' + ext,
+    'class View { static { this.title = "Hello"; } } module.exports = <View title={View.title} />;',
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(
+    runBundle(files.ios['bundle.js'], { 'react/jsx-runtime': require('react/jsx-runtime') })
+      .fixture,
+  ).toMatchObject({ props: { title: 'Hello' } });
+});
+
 it('targets legacy Hermes on native and modern browsers on web', async () => {
   installBabelRuntime();
   fixture.write(
