@@ -78,18 +78,20 @@ export function convertVirtualModulePathToRequest(modulePath: string) {
  * Keys in this object are relative to the context directory, while values are relative to root.
  */
 export function resolveContextFiles(request: SnackRequireContextRequest, files: string[]) {
-  let contextFiles = files.filter((snackPath) => snackPath.startsWith(request.directory));
+  const directory = request.directory.replace(/\/+$/, '');
+  const prefix = directory ? `${directory}/` : '';
+
+  let contextFiles = files.filter((snackPath) => snackPath.startsWith(prefix));
 
   if (request.isRecursive === false) {
-    const maxSegments = request.directory.split('/').length + 1;
-    contextFiles = contextFiles.filter((snackPath) => snackPath.split('/').length <= maxSegments);
+    contextFiles = contextFiles.filter(
+      (snackPath) => !snackPath.slice(prefix.length).includes('/'),
+    );
   }
-
-  const relativePathReplace = new RegExp(`^${request.directory}/?`);
 
   return Object.fromEntries(
     contextFiles
-      .map((snackPath) => [`./${snackPath.replace(relativePathReplace, '')}`, snackPath])
+      .map((snackPath) => [`./${snackPath.slice(prefix.length)}`, snackPath])
       .filter(([relativePath]) => request.matching.test(relativePath)),
   ) as Record<string, string>;
 }
