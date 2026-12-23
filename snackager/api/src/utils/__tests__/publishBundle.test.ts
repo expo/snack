@@ -9,7 +9,7 @@ import config from '../../config';
 import { s3, sent } from '../../external/__mocks__/aws';
 
 const { publishBundle }: typeof import('../publishBundle') = require('../publishBundle');
-const files = ['bundle.js', 'chunk.js'].map((path) => ({
+const files = ['bundle.js', 'assets/icon.png', 'chunk.js'].map((path) => ({
   platform: 'ios',
   path,
   encoding: 'identity' as const,
@@ -21,7 +21,7 @@ beforeEach(() => {
   delete process.env.DEBUG_LOCAL_FILES;
 });
 
-it('waits for outstanding uploads without publishing redirects or markers on failure', async () => {
+it('waits for outstanding uploads without publishing bundles, redirects or markers on failure', async () => {
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
@@ -37,7 +37,7 @@ it('waits for outstanding uploads without publishing redirects or markers on fai
   await result;
   expect(order).toEqual(['finished', 'upload failed']);
   expect(sent().map(({ input }) => input.Key)).toEqual([
-    'fixture-ios/bundle.js',
+    'fixture-ios/assets/icon.png',
     'fixture-ios/chunk.js',
   ]);
 });
@@ -47,13 +47,14 @@ it('writes all data before redirects and marks the version complete last', async
   await publishBundle(files, 'fixture', 'latest');
   const commands = sent();
   expect(commands.map(({ input }) => input.Key)).toEqual([
-    'fixture-ios/bundle.js',
+    'fixture-ios/assets/icon.png',
     'fixture-ios/chunk.js',
+    'fixture-ios/bundle.js',
     'latest-ios/bundle.js',
     'latest-ios/.done',
     'fixture-ios/.done',
   ]);
-  expect(commands[2]).toEqual({
+  expect(commands[3]).toEqual({
     command: 'PutObjectCommand',
     input: expect.objectContaining({
       ACL: 'public-read',
@@ -66,15 +67,30 @@ it('writes all data before redirects and marks the version complete last', async
   });
 });
 
+it("writes every platform's bundle after all other files", async () => {
+  s3.send.mockResolvedValue({});
+  await publishBundle([{ ...files[0], platform: 'android' }, ...files], 'fixture');
+  expect(sent().map(({ input }) => input.Key)).toEqual([
+    'fixture-ios/assets/icon.png',
+    'fixture-ios/chunk.js',
+    'fixture-android/bundle.js',
+    'fixture-ios/bundle.js',
+    'fixture-android/.done',
+    'fixture-ios/.done',
+  ]);
+});
+
 it('propagates a redirect failure without writing the .done marker', async () => {
   s3.send
+    .mockResolvedValueOnce({})
     .mockResolvedValueOnce({})
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error('redirect failed'));
   await expect(publishBundle(files, 'fixture', 'latest')).rejects.toThrow('redirect failed');
   expect(sent().map(({ input }) => input.Key)).toEqual([
-    'fixture-ios/bundle.js',
+    'fixture-ios/assets/icon.png',
     'fixture-ios/chunk.js',
+    'fixture-ios/bundle.js',
     'latest-ios/bundle.js',
   ]);
 });
@@ -83,8 +99,9 @@ it('publishes no redirects without a latest handle', async () => {
   s3.send.mockResolvedValue({});
   await publishBundle(files, 'fixture');
   expect(sent().map(({ input }) => input.Key)).toEqual([
-    'fixture-ios/bundle.js',
+    'fixture-ios/assets/icon.png',
     'fixture-ios/chunk.js',
+    'fixture-ios/bundle.js',
     'fixture-ios/.done',
   ]);
 });
