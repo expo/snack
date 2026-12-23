@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/.wrangler
+**/*.tsbuildinfo
+.git
+.DS_Store
+bundle-output
