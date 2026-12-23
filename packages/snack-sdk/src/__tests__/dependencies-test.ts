@@ -287,4 +287,28 @@ describe('dependencies', () => {
     const state = await snack.getStateAsync();
     expect(state.missingDependencies).toMatchSnapshot();
   });
+
+  it('does not ask for a Google Fonts package that only its own subpaths list as a peer', async () => {
+    const inter = { '@expo-google-fonts/inter': '0.4.1' };
+    const dependencies = {
+      '@expo-google-fonts/inter/400Regular': {
+        version: '0.4.1',
+        handle: 'inter-400Regular-handle',
+        peerDependencies: inter,
+      },
+      'firebase/auth': {
+        version: '9.0.0',
+        handle: 'firebase-auth-handle',
+        peerDependencies: { firebase: '9.0.0' },
+      },
+    };
+    const snack = new Snack({ dependencies });
+    expect(Object.keys((await snack.getStateAsync()).missingDependencies)).toEqual(['firebase']);
+
+    const themed = { version: '1.0.0', handle: 'themed-text-handle', peerDependencies: inter };
+    const other = new Snack({ dependencies: { ...dependencies, 'themed-text': themed } });
+    expect((await other.getStateAsync()).missingDependencies).toMatchObject({
+      '@expo-google-fonts/inter': { dependents: ['themed-text'], wantedVersion: '0.4.1' },
+    });
+  });
 });
