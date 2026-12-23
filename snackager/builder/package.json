@@ -18,7 +18,7 @@
     "@babel/plugin-transform-runtime": "^7.23.6",
     "@babel/plugin-transform-template-literals": "^7.23.3",
     "@babel/preset-typescript": "^7.23.3",
-    "@babel/runtime": "^7.23.6",
+    "@babel/runtime": "^7.29.20",
     "@react-native/babel-plugin-codegen": "^0.84.1",
     "@react-native/babel-preset": "^0.73.19",
     "babel-loader": "^8.2.5",
