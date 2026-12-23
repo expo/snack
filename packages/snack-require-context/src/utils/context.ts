@@ -100,8 +100,8 @@ export function resolveContextFiles(request: SnackRequireContextRequest, files: 
  */
 export function resolveContextDirectory(filePath: string, requestedDir: string) {
   const fileDir = path.dirname(filePath);
-  const contextDir = path.normalize(path.join(fileDir, requestedDir));
-  return contextDir.replace(/\/$/, '');
+  const contextDir = path.normalize(path.join(fileDir, requestedDir)).replace(/\/$/, '');
+  return contextDir === '.' ? '' : contextDir;
 }
 
 /**

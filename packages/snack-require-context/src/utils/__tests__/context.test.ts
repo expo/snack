@@ -75,6 +75,12 @@ describe(resolveContextDirectory, () => {
     expect(resolveContextDirectory('./app/home/_layout.tsx', './')).toBe('app/home');
     expect(resolveContextDirectory('./components/Test.tsx', '../app/auth')).toBe('app/auth');
   });
+
+  it('returns an empty path for the root directory', () => {
+    expect(resolveContextDirectory('./App.tsx', './')).toBe('');
+    expect(resolveContextDirectory('App.tsx', '.')).toBe('');
+    expect(resolveContextDirectory('./app/_layout.tsx', '../')).toBe('');
+  });
 });
 
 describe(resolveContextFiles, () => {
