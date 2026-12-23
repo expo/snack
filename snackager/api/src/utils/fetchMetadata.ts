@@ -125,10 +125,10 @@ async function fetchFromRegistry<T>(
       return (await response.json()) as T;
     });
   } catch (e) {
-    logger.error({ ...logMetadata, url, e }, `error in fetching: ${String(e)}`);
     if (e instanceof PackageNotFoundError) {
       throw e;
     }
+    logger.error({ ...logMetadata, url, e }, `error in fetching: ${String(e)}`);
     throw new Error(`Failed to fetch "${what}" from the registry. Try again in a moment.`, {
       cause: e,
     });

@@ -4,7 +4,6 @@ import findVersion from './findVersion';
 import type { BundleRequest } from './parseRequest';
 import resolveDependencies from './resolveDependencies';
 import {
-  PackageNotFoundError,
   PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
@@ -66,10 +65,6 @@ export default async function servePackage({
 }
 
 function logServeError(pkg: Package, error: unknown): void {
-  if (error instanceof PackageNotFoundError) {
-    logger.warn({ pkg, error }, 'package not found in the registry');
-    return;
-  }
   if (error instanceof UnbundleablePackageError) {
     logger.warn({ pkg, error }, 'package cannot be bundled for the Snack runtime');
     return;
