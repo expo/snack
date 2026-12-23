@@ -11,6 +11,8 @@ let fixture: FixturePackage;
 const packageRoot = 'node_modules/fixture';
 // Stands in for the Snack runtime's registry, returning what the bundle registers
 const AssetRegistry = { registerAsset: (asset: object) => asset };
+// The folder and URL that every platform's assets share
+const assets = { path: '/ios/assets', publicPath: 'https://cdn.example/fixture-ios/assets' };
 
 beforeEach(() => {
   // Use the bundler's in-process minifier for these single-file bundles
@@ -27,6 +29,7 @@ beforeEach(() => {
     };`,
   );
   fixture.write(path.join(packageRoot, 'image.png'), png(2, 1));
+  fixture.write(path.join(packageRoot, 'image@1.5x.png'), png(3, 2));
   fixture.write(path.join(packageRoot, 'image@2x.png'), png(4, 2));
   fixture.write(path.join(packageRoot, 'image@3x.png'), png(6, 3));
   fixture.write(path.join(packageRoot, 'assets/icon.png'), png(1, 1));
@@ -42,54 +45,73 @@ afterEach(() => {
 it('emits every scale of an asset and registers it with the files it found', async () => {
   const { errors, files } = await compileFor('ios');
   expect(errors).toEqual([]);
-  // Assets in the package are named for their folder in it, and others for their folder in the root
-  expect(Object.keys(files).sort()).toEqual([
-    'assets/_font.ttf',
-    'assets/_image.png',
-    'assets/_image@2x.png',
-    'assets/_image@3x.png',
-    'assets/assets_icon.png',
-    'assets/node_modules_dependency_logo.png',
-    'bundle.js',
-  ]);
-  expect(files['assets/_image.png']).toEqual(png(2, 1));
-  expect(files['assets/_image@2x.png']).toEqual(png(4, 2));
-  expect(files['assets/_image@3x.png']).toEqual(png(6, 3));
-
   const { image, icon, logo, font } = runBundle(files['bundle.js'], { AssetRegistry }).fixture;
-  const imageHashes = ['image.png', 'image@2x.png', 'image@3x.png'].map((name) =>
-    md5(files[`assets/_${name}`]),
+  const [imageFolder, iconFolder, logoFolder, fontFolder] = [image, icon, logo, font].map(
+    ({ httpServerLocation }) => httpServerLocation.replace('https://cdn.example/fixture-ios/', ''),
   );
-  expect({ ...image, fileHashes: image.fileHashes.toSorted() }).toEqual({
-    httpServerLocation: 'https://cdn.example/fixture-ios/assets',
+  // Assets in the package are named for their folder in it, and others for their folder in the root
+  expect(files).toEqual({
+    [`${imageFolder}/_image.png`]: png(2, 1),
+    [`${imageFolder}/_image@1.5x.png`]: png(3, 2),
+    [`${imageFolder}/_image@2x.png`]: png(4, 2),
+    [`${imageFolder}/_image@3x.png`]: png(6, 3),
+    [`${iconFolder}/assets_icon.png`]: png(1, 1),
+    [`${logoFolder}/node_modules_dependency_logo.png`]: png(3, 3),
+    [`${fontFolder}/_font.ttf`]: Buffer.from('fixture font'),
+    'bundle.js': expect.any(Buffer),
+  });
+
+  const imageHashes = [png(2, 1), png(3, 2), png(4, 2), png(6, 3)].map(md5);
+  expect(image).toEqual({
+    httpServerLocation: expect.stringMatching(
+      /^https:\/\/cdn\.example\/fixture-ios\/assets\/\w{32}$/,
+    ),
     name: '_image',
     width: 2,
     height: 1,
     type: 'png',
-    hash: image.fileHashes.join(),
-    fileHashes: imageHashes.toSorted(),
-    scales: [1, 2, 3],
+    hash: imageHashes.join(),
+    fileHashes: imageHashes,
+    scales: [1, 1.5, 2, 3],
   });
   expect(icon).toMatchObject({ name: 'assets_icon', width: 1, height: 1, scales: [1] });
   expect(logo).toMatchObject({ name: 'node_modules_dependency_logo', width: 3, height: 3 });
+  const fontHash = md5(Buffer.from('fixture font'));
   expect(font).toEqual({
-    httpServerLocation: 'https://cdn.example/fixture-ios/assets',
+    httpServerLocation: `https://cdn.example/fixture-ios/${fontFolder}`,
     name: '_font',
     width: null,
     height: null,
     type: 'ttf',
-    hash: md5(files['assets/_font.ttf']),
-    fileHashes: [md5(files['assets/_font.ttf'])],
+    hash: fontHash,
+    fileHashes: [fontHash],
     scales: [1],
   });
+});
+
+it("emits the same files and bundle in whatever order a folder lists an asset's scales", async () => {
+  const { files } = await compileFor('ios');
+  const reversed = await compileFor('ios', (compiler) => {
+    const fileSystem: any = compiler.inputFileSystem;
+    compiler.inputFileSystem = Object.assign(Object.create(fileSystem), {
+      readdir: (folder: string, callback: (error: Error | null, names?: string[]) => void) =>
+        fileSystem.readdir(folder, (error: Error | null, names?: string[]) =>
+          callback(error, names?.toSorted().toReversed()),
+        ),
+    });
+  });
+  expect(reversed.errors).toEqual([]);
+  expect(reversed.files).toEqual(files);
 });
 
 it('exports the URL of a font on web', async () => {
   const { errors, files } = await compileFor('web');
   expect(errors).toEqual([]);
   const { image, font } = runBundle(files['bundle.js'], { AssetRegistry }).fixture;
-  expect(font).toBe('https://cdn.example/fixture-web/assets/_font.ttf');
-  expect(image).toMatchObject({ name: '_image', scales: [1, 2, 3] });
+  expect(font).toMatch(/^https:\/\/cdn\.example\/fixture-ios\/assets\/\w{32}\/_font\.ttf$/);
+  const file = font.replace('https://cdn.example/fixture-ios/', '../ios/');
+  expect(files[file].toString()).toBe('fixture font');
+  expect(image).toMatchObject({ name: '_image', scales: [1, 1.5, 2, 3] });
 });
 
 it.each([
@@ -122,6 +144,7 @@ function compileFor(
       library: 'fixture',
       publicPath: `https://cdn.example/fixture-${platform}`,
     },
+    assets,
   });
   return compile(config, prepare);
 }

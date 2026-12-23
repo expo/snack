@@ -97,6 +97,7 @@ function compileForIos(
       platform: 'ios',
       externals: [],
       output: { path: '/ios', filename: 'bundle.js', library: 'fixture' },
+      assets: { path: '/ios/assets', publicPath: '/assets' },
     }),
     prepare,
   );

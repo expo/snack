@@ -206,9 +206,11 @@ it('bundles TypeScript and assets with the configured loaders on all platforms',
   const files = await bundleFixturePackage({ platforms: ['web', 'ios', 'android'] });
   for (const platform of ['web', 'ios', 'android']) {
     expect(files[platform]['bundle.js'].toString()).toContain('42');
-    expect(files[platform]['assets/_font.ttf'].toString()).toBe('fixture font');
-    expect(files[platform]['assets/_bold.ttf']).toEqual(bold);
   }
+  const { 'bundle.js': _, ...assets } = files.android;
+  expect(Object.values(assets)).toEqual(
+    expect.arrayContaining([Buffer.from('fixture font'), bold]),
+  );
   expect(recordExecution).not.toHaveBeenCalled();
 });
 
@@ -450,6 +452,7 @@ async function compileFixtureEntry(
     platform: 'web',
     externals: [],
     output: { path: path.join(fixture.root, 'output'), filename: 'bundle.js', library: 'fixture' },
+    assets: { path: path.join(fixture.root, 'output/assets'), publicPath: '/assets' },
   });
   configure?.(config);
   return (await compile(config)).errors;

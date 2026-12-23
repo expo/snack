@@ -83,13 +83,20 @@ export function normalizeBundleSize(bundle: Awaited<ReturnType<typeof bundleAsyn
   // }
   // return bundle;
 
-  // Disable bundle size verification due to not-having lockfiles per test anymore.
-  // This causes the bundle size to drift when any of the (nested) dependencies are updated.
-  for (const platform of Object.keys(bundle.files)) {
-    for (const file of Object.keys(bundle.files[platform])) {
-      bundle.files[platform][file].size = 0;
-    }
-  }
+  // Leave out sizes and the content hashes in asset paths. Tests have no lockfile, so both change
+  // when a nested dependency is updated. Number the files that differ only by hash, such as an
+  // icon's iOS and Android versions.
+  const files = mapValues(bundle.files, (platformFiles) => {
+    const names = Object.keys(platformFiles).map((file) =>
+      file.replace(/^assets\/[0-9a-f]{32}\//, 'assets/[hash]/'),
+    );
+    return Object.fromEntries(
+      Object.values(platformFiles).map((info, i) => {
+        const copy = names.slice(0, i).filter((name) => name === names[i]).length + 1;
+        return [copy > 1 ? `${names[i]} (${copy})` : names[i], { ...info, size: 0 }];
+      }),
+    );
+  });
 
-  return bundle;
+  return { ...bundle, files };
 }

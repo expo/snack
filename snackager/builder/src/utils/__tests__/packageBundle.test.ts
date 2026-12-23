@@ -195,6 +195,62 @@ it('bundles the platforms whose entry resolves and leaves the others empty', asy
   );
 });
 
+it('publishes one copy of each asset and points every platform at the files it resolves', async () => {
+  fixture.write(
+    'index.js',
+    'module.exports = { font: require("./font.ttf"), logo: require("./logo.png"), icon: require("./icon.png") };',
+  );
+  fixture.write('font.ttf', 'font');
+  fixture.write('logo.png', 'logo');
+  fixture.write('logo@2x.png', 'large logo');
+  // Give iOS and Android the same contents at different scales
+  fixture.write('icon.ios.png', 'small');
+  fixture.write('icon@2x.ios.png', 'large');
+  fixture.write('icon@2x.android.png', 'small');
+  fixture.write('icon@3x.android.png', 'large');
+  // Give web the same names as iOS with other contents
+  fixture.write('icon.web.png', 'web');
+  fixture.write('icon@2x.web.png', 'large web');
+
+  const files = await packageBundle(
+    fixture.bundleOptions({ platforms: ['web', 'ios', 'android'] }),
+  );
+
+  const font = ['font'];
+  const logo = ['logo', 'large logo'];
+  expect(loadAssets(files, 'ios')).toEqual({ font, logo, icon: ['small', 'large'] });
+  expect(loadAssets(files, 'android')).toEqual({ font, logo, icon: ['small', 'large'] });
+  expect(loadAssets(files, 'web')).toEqual({ font, logo, icon: ['web', 'large web'] });
+  expect(Object.keys(files.ios)).toEqual(['bundle.js']);
+  expect(Object.keys(files.web)).toEqual(['bundle.js']);
+  const published = Object.keys(files.android).map((name) => name.split('/').at(-1));
+  expect(published.sort()).toEqual([
+    '_font.ttf',
+    '_icon.png',
+    '_icon.png',
+    '_icon@2x.png',
+    '_icon@2x.png',
+    '_icon@2x.png',
+    '_icon@3x.png',
+    '_logo.png',
+    '_logo@2x.png',
+    'bundle.js',
+  ]);
+});
+
+it('publishes assets with a platform that has an entry', async () => {
+  fixture.writeManifest({ main: 'index' });
+  fixture.write('index.ios.js', 'module.exports = { font: require("./font.ttf") };');
+  fixture.write('index.web.js', 'module.exports = { font: require("./font.ttf") };');
+  fixture.write('font.ttf', 'font');
+  const files = await packageBundle(
+    fixture.bundleOptions({ platforms: ['android', 'ios', 'web'] }),
+  );
+  expect(files.android).toEqual({ 'bundle.js': Buffer.alloc(0) });
+  expect(loadAssets(files, 'web')).toEqual({ font: ['font'] });
+  expect(loadAssets(files, 'ios')).toEqual({ font: ['font'] });
+});
+
 it('replaces node: imports of built-ins with empty modules on web', async () => {
   fixture.writeManifest({ main: './index' });
   fixture.write('index.js', 'module.exports = "native";');
@@ -519,4 +575,34 @@ async function bundleSubpath(version: string, deep: string): Promise<Buffer> {
     fixture.bundleOptions({ pkg, deep, externalDependencies: dependencies }),
   );
   return files.web['bundle.js'];
+}
+
+// Runs a platform's bundle, which exports assets by name, and reads every scale of each from the
+// output at the URL the Snack runtime requests
+function loadAssets(
+  files: Awaited<ReturnType<typeof packageBundle>>,
+  platform: string,
+): Record<string, string[]> {
+  const AssetRegistry = { registerAsset: (asset: object) => asset };
+  const exported: Record<string, any> = runBundle(files[platform]['bundle.js'], {
+    AssetRegistry,
+  }).fixture;
+  return Object.fromEntries(
+    Object.entries(exported).map(([key, asset]) => {
+      const urls: string[] =
+        typeof asset === 'string'
+          ? [asset]
+          : asset.scales.map(
+              (scale: number) =>
+                `${asset.httpServerLocation}/${asset.name}${scale === 1 ? '' : `@${scale}x`}.${asset.type}`,
+            );
+      return [
+        key,
+        urls.map((url) => {
+          const [, folder, name] = /^https:\/\/cdn\.example\/fixture-(\w+)\/(.+)$/.exec(url)!;
+          return files[folder][name].toString();
+        }),
+      ];
+    }),
+  );
 }
