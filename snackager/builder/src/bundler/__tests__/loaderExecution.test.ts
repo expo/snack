@@ -148,12 +148,7 @@ it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () 
 
 it('lowers async functions with noxcturnal so older Hermes versions can run the bundle', async () => {
   fixture.write('index.js', 'module.exports = async function load() { await null; return 42; };');
-  // Builds install @babel/runtime beside the package for the helpers both transformers import
-  fs.cpSync(
-    path.dirname(require.resolve('@babel/runtime/package.json')),
-    path.join(fixture.root, 'node_modules/@babel/runtime'),
-    { recursive: true },
-  );
+  installBabelRuntime();
   const babel = await bundleFixturePackage();
   const files = await bundleFixturePackage({ noxcturnal: true });
   // Babel also lowers async functions, so check that noxcturnal transformed the module
@@ -212,6 +207,24 @@ it('bundles TypeScript and assets with the configured loaders on all platforms',
     expect.arrayContaining([Buffer.from('fixture font'), bold]),
   );
   expect(recordExecution).not.toHaveBeenCalled();
+});
+
+it('runs a static class block after the static fields above it', async () => {
+  fixture.write(
+    'index.js',
+    `class Shape {
+      static #sides = 3;
+      static names = ['triangle'];
+      static { this.names.push('square'); this.sides = Shape.#sides + 1; }
+    }
+    module.exports = { names: Shape.names, sides: Shape.sides };`,
+  );
+  installBabelRuntime();
+  const files = await bundleFixturePackage();
+  const code = files.web['bundle.js'].toString();
+  // Older Hermes versions cannot parse static blocks
+  expect(code).not.toMatch(/static\s*\{/);
+  expect(runBundle(code).fixture).toEqual({ names: ['triangle', 'square'], sides: 4 });
 });
 
 it.each([false, true])('uses Babel for worklets with noxcturnal set to %s', async (noxcturnal) => {
@@ -435,6 +448,15 @@ it('leaves out web when only the .web.js module fails to build', async () => {
   expect(files.android['bundle.js'].length).toBeGreaterThan(0);
   expect(files.web['bundle.js'].length).toBe(0);
 });
+
+// Builds install @babel/runtime beside the package for the helpers that transformed code imports
+function installBabelRuntime(): void {
+  fs.cpSync(
+    path.dirname(require.resolve('@babel/runtime/package.json')),
+    path.join(fixture.root, 'node_modules/@babel/runtime'),
+    { recursive: true },
+  );
+}
 
 function bundleFixturePackage(
   options: Partial<Parameters<typeof packageBundle>[0]> = {},
