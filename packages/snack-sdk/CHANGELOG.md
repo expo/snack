@@ -6,6 +6,10 @@
 
 - Add preliminary support for Expo SDK 56 (preview.7)
 
+### 🐛 Bug fixes
+
+- Fixed a missing dependency reported for the subpaths of Google Fonts packages, such as `@expo-google-fonts/inter/400Regular`.
+
 ## 7.1.0
 
 ### 🎉 New features

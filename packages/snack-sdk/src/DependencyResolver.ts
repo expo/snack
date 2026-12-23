@@ -141,6 +141,11 @@ export function getMissingDependencies(
     const dep = dependencies[name];
     if (dep.peerDependencies) {
       for (const peerName in dep.peerDependencies) {
+        // Skip a Google Fonts package that Snackager lists as a peer of its own subpath, such as
+        // '@expo-google-fonts/inter/400Regular', since no subpath imports the main entry
+        if (peerName.startsWith('@expo-google-fonts/') && peerName === getPackageName(name)) {
+          continue;
+        }
         if (!isModulePreloaded(peerName, sdkVersion, true) && !dependencies[peerName]) {
           if (!result[peerName]) {
             result[peerName] = {
