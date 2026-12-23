@@ -297,8 +297,9 @@ const sdks: { [version: string]: SDKSpec } = {
       'react-dom': '19.3.0',
       'react-native': '0.88.1',
       'react-native-web': '*',
-      // Used by @shopify/react-native-skia, on web only
+      // Used by react-native-skia and its old name, on web only
       // See runtime/src/NativeModules/ReactNativeSkia.tsx for more info
+      'react-native-skia/lib/module/web': '*',
       '@shopify/react-native-skia/lib/module/web': '*',
     },
     bundledModules: {
