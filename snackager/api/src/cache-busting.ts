@@ -23,6 +23,7 @@ const cacheBusting: { version: number; packages: { [name: string]: number } } = 
     'react-native-svg': 1,
     'firebase(/.*)?': 2,
     'viem(/.*)?': 1,
+    'mermaid(/.*)?': 1,
   },
 };
 
