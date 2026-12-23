@@ -3,7 +3,8 @@ import bunyan from 'bunyan';
 // Write a record as JSON with each error, under any field and at any depth, as its name, message,
 // stack, cause and own fields: JSON.stringify writes an error's name, message and stack as `{}`,
 // because they are not enumerable. Logging never throws: a BigInt is written as a string, and a
-// record that still cannot be written is written as its level, time and message with the reason.
+// record that still cannot be written is written as its level, severity, time and message with the
+// reason.
 function safeStringify(record: Record<string, unknown>): string {
   const cycles = bunyan.safeCycles();
   try {
@@ -15,7 +16,7 @@ function safeStringify(record: Record<string, unknown>): string {
       return typeof written === 'bigint' ? written.toString() : written;
     });
   } catch (e) {
-    const fields = ['name', 'hostname', 'pid', 'level', 'time', 'v', 'message', 'msg'];
+    const fields = ['name', 'hostname', 'pid', 'level', 'severity', 'time', 'v', 'message', 'msg'];
     return JSON.stringify({
       ...Object.fromEntries(
         fields
@@ -67,6 +68,15 @@ function truncate(text: string): string {
 
 type LogFormat = 'text' | 'bunyan' | 'google';
 
+// Google Cloud Logging takes an entry's severity from its `severity` field and does not read bunyan's
+// `level`: https://docs.cloud.google.com/logging/docs/structured-logging
+const googleSeverities: Record<number, string> = {
+  [bunyan.INFO]: 'INFO',
+  [bunyan.WARN]: 'WARNING',
+  [bunyan.ERROR]: 'ERROR',
+  [bunyan.FATAL]: 'CRITICAL',
+};
+
 let logFormat: LogFormat = 'google';
 let logLevel = 0;
 
@@ -81,7 +91,7 @@ class LogStream {
       msg = `--> ${record.req.method} ${record.req.url} ${record.res.statusCode} ${Math.round(
         record.duration,
       )}ms`;
-      if (level <= bunyan.INFO && record.res.statusCode >= 400) {
+      if (record.res.statusCode >= 500) {
         level = bunyan.ERROR;
       }
     } else if (pkg) {
@@ -94,7 +104,12 @@ class LogStream {
     }
 
     // bunyan cli prefers "msg", google prefers "message"
-    recordToWrite[logFormat === 'google' ? 'message' : 'msg'] = msg;
+    if (logFormat === 'google') {
+      recordToWrite.message = msg;
+      recordToWrite.severity = googleSeverities[level];
+    } else {
+      recordToWrite.msg = msg;
+    }
 
     if (level >= logLevel) {
       const output =

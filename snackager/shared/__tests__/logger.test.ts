@@ -5,7 +5,14 @@ import process from 'node:process';
 import { UnbundleablePackageError } from '../errors';
 import logger, { setLogFormat, setLogLevel } from '../logger';
 
-describe('errors in JSON log records', () => {
+// The fields of the API's record of a finished request
+const request = (statusCode: number): object => ({
+  req: { method: 'GET', url: '/bundle/fixture' },
+  res: { statusCode },
+  duration: 12.4,
+});
+
+describe('JSON log records', () => {
   let written: string[];
 
   beforeEach(() => {
@@ -31,6 +38,29 @@ describe('errors in JSON log records', () => {
     expect(written).toHaveLength(1);
     return JSON.parse(written[0]);
   }
+
+  it("gives Google Cloud each record's severity beside its level", () => {
+    logger.info('Ready');
+    logger.warn('Retrying');
+    logger.error('Failed');
+    logger.fatal('Stopping');
+    logger.info(request(422), 'request finish');
+    logger.info(request(500), 'request finish');
+
+    expect(
+      written.map((line) => {
+        const { level, severity, message } = JSON.parse(line);
+        return [level, severity, message];
+      }),
+    ).toEqual([
+      [bunyan.INFO, 'INFO', 'Ready'],
+      [bunyan.WARN, 'WARNING', 'Retrying'],
+      [bunyan.ERROR, 'ERROR', 'Failed'],
+      [bunyan.FATAL, 'CRITICAL', 'Stopping'],
+      [bunyan.INFO, 'INFO', '--> GET /bundle/fixture 422 12ms'],
+      [bunyan.INFO, 'ERROR', '--> GET /bundle/fixture 500 12ms'],
+    ]);
+  });
 
   it('writes an error with its name, message, stack without the repeated first line, and own fields', () => {
     const failure = new UnbundleablePackageError('Cannot resolve entry\nin index.js', {
@@ -142,6 +172,7 @@ describe('errors in JSON log records', () => {
     written.length = 0;
     expect(record({ value: throwing })).toMatchObject({
       level: bunyan.ERROR,
+      severity: 'ERROR',
       message: 'Something failed',
       logError: "The record's other fields could not be written as JSON: Error: toJSON failed",
     });
@@ -191,20 +222,11 @@ describe('where records go', () => {
     expect(stderr).toEqual(['INFO: Installing\n']);
   });
 
-  it('describes a finished request and writes one that failed as an error', () => {
+  it('describes a finished request and writes a 5xx response as an error', () => {
     setLogLevel();
-    const request = (statusCode: number): object => ({
-      req: { method: 'GET', url: '/bundle/fixture' },
-      res: { statusCode },
-      duration: 12.4,
-    });
-    logger.info(request(200), 'request finish');
     logger.info(request(404), 'request finish');
-    logger.warn(request(503), 'request finish');
-    expect(stdout).toEqual(['INFO: --> GET /bundle/fixture 200 12ms\n']);
-    expect(stderr).toEqual([
-      'ERROR: --> GET /bundle/fixture 404 12ms\n',
-      'WARN: --> GET /bundle/fixture 503 12ms\n',
-    ]);
+    logger.info(request(500), 'request finish');
+    expect(stdout).toEqual(['INFO: --> GET /bundle/fixture 404 12ms\n']);
+    expect(stderr).toEqual(['ERROR: --> GET /bundle/fixture 500 12ms\n']);
   });
 });
