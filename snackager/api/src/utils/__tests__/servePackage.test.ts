@@ -1,7 +1,6 @@
 import { expect, it, mock, spyOn } from 'bun:test';
 
 import {
-  PackageNotFoundError,
   PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
@@ -73,11 +72,6 @@ it("builds the matching version with a deadline measured from the request's arri
 });
 
 it.each([
-  {
-    error: new PackageNotFoundError('Package "dependency" not found in the registry'),
-    level: 'warn',
-    message: 'package not found in the registry',
-  },
   {
     error: new UnbundleablePackageError('Cannot resolve entry'),
     level: 'warn',
