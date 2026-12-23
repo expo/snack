@@ -45,6 +45,8 @@ function createPipeline(isWeb: boolean, version?: string) {
       typescript: 'strip',
       jsx: 'automatic',
       transforms: {
+        // Webpack 5.40 drops optional access when rewriting imported bindings.
+        optionalChaining: { loose: false },
         legacyDecorators: true,
         exportNamespaceFrom: true,
         ...(isWeb ? web : { destructuring: true, parameters: true }),
@@ -53,6 +55,15 @@ function createPipeline(isWeb: boolean, version?: string) {
   } as const;
   const hermes = { name: 'hermes-v0', native: { ...output, transforms: hermesV0 } };
   return defineNativePipeline({ phases: isWeb ? [syntax] : [syntax, hermes] });
+}
+
+function needsBabel(code: string) {
+  // RewriteImportsPlugin normalizes precompiled Babel helpers. Webpack also
+  // rejects CommonJS assignments in modules with preserved ESM declarations.
+  return (
+    code.includes('@babel/runtime/helpers/esm/') ||
+    (/\b(?:import|export)\b(?!\()/.test(code) && /\bexports\b/.test(code))
+  );
 }
 
 const transformLoader: LoaderDefinitionFunction<{ caller: { platform: string } }> = function (
@@ -84,7 +95,7 @@ const transformLoader: LoaderDefinitionFunction<{ caller: { platform: string } }
     } catch {
       // Let Babel parse unsupported syntax and report errors in the original source
     }
-    if (result?.status === 'complete' && !result.code.includes('@babel/runtime/helpers/esm/')) {
+    if (result?.status === 'complete' && !needsBabel(result.code)) {
       // The map lacks the `version` and `sources` that webpack's type requires. Webpack does not read
       // it, since bundles have no source maps.
       callback(null, result.code, result.map as any);

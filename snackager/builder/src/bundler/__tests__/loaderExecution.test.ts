@@ -159,6 +159,29 @@ it.each(['js', 'jsx'])('transforms JSX in .%s files alongside static blocks', as
   ).toMatchObject({ props: { title: 'Hello' } });
 });
 
+it('keeps optional access on imported bindings through webpack', async () => {
+  fixture.write(
+    'index.js',
+    `import { NativeModules } from 'react-native';
+     export const height = NativeModules.NativeUnimoduleProxy?.modulesConstants?.ExponentConstants?.statusBarHeight ?? 0;`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    const code = files[platform]['bundle.js'].toString();
+    expect(runBundle(code, { 'react-native': { NativeModules: {} } }).fixture).toMatchObject({
+      height: 0,
+    });
+  }
+});
+
+it('supports CommonJS exports in modules with authored imports', async () => {
+  installBabelRuntime();
+  fixture.write('other.js', 'export default 41;');
+  fixture.write('index.js', 'import value from "./other"; module.exports = value + 1;');
+  const files = await bundleFixturePackage({ noxcturnal: true });
+  expect(runBundle(files.web['bundle.js'].toString()).fixture).toBe(42);
+});
+
 it('targets legacy Hermes on native and modern browsers on web', async () => {
   installBabelRuntime();
   fixture.write(
