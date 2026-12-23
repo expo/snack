@@ -23,6 +23,13 @@ export class UnsupportedVersionPackageError extends Error {
   }
 }
 
+// A package whose output exceeds the build limit, with a message that says how to import less of it
+export class PackageTooLargeError extends Error {
+  static {
+    this.prototype.name = 'PackageTooLargeError';
+  }
+}
+
 // A build failure that Redis recorded and replays to later requests. The request that ran the build
 // reported it.
 export class CachedBuildError extends Error {
@@ -33,8 +40,10 @@ export class CachedBuildError extends Error {
 
 export function isPackageError(
   error: unknown,
-): error is UnbundleablePackageError | UnsupportedVersionPackageError {
+): error is UnbundleablePackageError | UnsupportedVersionPackageError | PackageTooLargeError {
   return (
-    error instanceof UnbundleablePackageError || error instanceof UnsupportedVersionPackageError
+    error instanceof UnbundleablePackageError ||
+    error instanceof UnsupportedVersionPackageError ||
+    error instanceof PackageTooLargeError
   );
 }

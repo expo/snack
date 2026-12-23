@@ -4,6 +4,7 @@ import process from 'node:process';
 import {
   CachedBuildError,
   isPackageError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../shared/errors';
@@ -145,6 +146,8 @@ function cachedError(name: string, message: string): Error {
       return new UnbundleablePackageError(message);
     case 'UnsupportedVersionPackageError':
       return new UnsupportedVersionPackageError(message);
+    case 'PackageTooLargeError':
+      return new PackageTooLargeError(message);
     default:
       return new CachedBuildError(message);
   }

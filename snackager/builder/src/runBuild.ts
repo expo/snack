@@ -1,5 +1,6 @@
 import { type Registry, UnsupportedSpecifierError } from 'smolpm';
 
+import checkFontPackageSize from './utils/checkFontPackageSize';
 import installPackage from './utils/installPackage';
 import packageBundle from './utils/packageBundle';
 import type { Artifact } from '../../shared/artifacts';
@@ -12,8 +13,8 @@ export async function runBuild(job: BuildJob, registry?: Registry): Promise<Arti
   try {
     const installed = await installPackage(job.pkg, { registry });
     try {
-      const files = await packageBundle({ ...job, installed });
-      return Object.entries(files).flatMap(([platform, entries]) =>
+      const bundles = await packageBundle({ ...job, installed });
+      const files = Object.entries(bundles).flatMap(([platform, entries]) =>
         Object.entries(entries).map(([filePath, body]): Artifact => ({
           platform,
           path: filePath,
@@ -21,6 +22,8 @@ export async function runBuild(job: BuildJob, registry?: Registry): Promise<Arti
           encoding: 'identity',
         })),
       );
+      await checkFontPackageSize(job, installed.cwd, files);
+      return files;
     } finally {
       await installed.view.release();
     }

@@ -1,17 +1,22 @@
 import { expect, it, mock } from 'bun:test';
 import { UnsupportedSpecifierError } from 'smolpm';
 
-import { UnsupportedVersionPackageError } from '../../../shared/errors';
+import { PackageTooLargeError, UnsupportedVersionPackageError } from '../../../shared/errors';
 import { mockRegistry } from '../utils/__tests__/helpers/mockRegistry';
 import type { InstalledPackage } from '../utils/installDependencies';
 import type { BuildJob } from '../runBuild';
 
 const release = mock(async () => {});
-const installed = { view: { release } } as unknown as InstalledPackage;
+const installed = {
+  view: { release },
+  cwd: '/root/node_modules/fixture',
+} as unknown as InstalledPackage;
 const installPackage = mock(async () => installed);
 const packageBundle = mock();
 mock.module('../utils/installPackage', () => ({ default: installPackage }));
 mock.module('../utils/packageBundle', () => ({ default: packageBundle }));
+const checkFontPackageSize = mock(async () => {});
+mock.module('../utils/checkFontPackageSize', () => ({ default: checkFontPackageSize }));
 const { runBuild }: typeof import('../runBuild') = require('../runBuild');
 
 const job: BuildJob = {
@@ -43,6 +48,17 @@ it('releases the installed packages when bundling fails', async () => {
   packageBundle.mockRejectedValue(new Error('Bundling failed'));
   await expect(runBuild(job)).rejects.toThrow('Bundling failed');
   expect(installPackage).toHaveBeenCalledWith(job.pkg, { registry: undefined });
+  expect(release).toHaveBeenCalledTimes(1);
+});
+
+it('fails when the check of the output fails', async () => {
+  packageBundle.mockResolvedValue({ ios: { 'bundle.js': Buffer.from('ios') } });
+  const failure = new PackageTooLargeError('Import single fonts');
+  checkFontPackageSize.mockRejectedValueOnce(failure);
+  await expect(runBuild(job)).rejects.toBe(failure);
+  expect(checkFontPackageSize).toHaveBeenCalledWith(job, installed.cwd, [
+    { platform: 'ios', path: 'bundle.js', body: Buffer.from('ios'), encoding: 'identity' },
+  ]);
   expect(release).toHaveBeenCalledTimes(1);
 });
 

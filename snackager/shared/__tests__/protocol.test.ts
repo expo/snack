@@ -3,7 +3,11 @@ import { PassThrough, Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { gzipSync } from 'node:zlib';
 
-import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../errors';
+import {
+  PackageTooLargeError,
+  UnbundleablePackageError,
+  UnsupportedVersionPackageError,
+} from '../errors';
 import { receiveArtifacts } from '../artifacts';
 import {
   buildError,
@@ -128,6 +132,12 @@ it.each([
     header: { name: 'UnsupportedVersionPackageError', message: 'Unsupported specifier' },
     type: UnsupportedVersionPackageError,
     built: { message: 'Unsupported specifier' },
+  },
+  {
+    message: 'a package that is too large',
+    header: { name: 'PackageTooLargeError', message: 'Import single fonts' },
+    type: PackageTooLargeError,
+    built: { message: 'Import single fonts' },
   },
   {
     message: 'another error with a message over 8 KiB',

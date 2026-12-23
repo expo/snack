@@ -5,6 +5,7 @@ import process from 'node:process';
 import { spyOnFetch } from '../../../../shared/__tests__/helpers/spyOnFetch';
 import {
   CachedBuildError,
+  PackageTooLargeError,
   UnbundleablePackageError,
   UnsupportedVersionPackageError,
 } from '../../../../shared/errors';
@@ -298,6 +299,7 @@ describe('build status unit behavior with mocked Redis', () => {
       .mockResolvedValueOnce(['pending'])
       .mockResolvedValueOnce(['error', 'UnbundleablePackageError', 'bad package'])
       .mockResolvedValueOnce(['error', 'UnsupportedVersionPackageError', 'bad version'])
+      .mockResolvedValueOnce(['error', 'PackageTooLargeError', 'too large'])
       .mockResolvedValueOnce(['error', '', 'generic failure'])
       .mockRejectedValueOnce(failure);
     const client = mockClient(send);
@@ -316,6 +318,7 @@ describe('build status unit behavior with mocked Redis', () => {
     await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(
       UnsupportedVersionPackageError,
     );
+    await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(PackageTooLargeError);
     await expect(startBuild(client, baseRequest)).rejects.toBeInstanceOf(CachedBuildError);
     await expect(startBuild(client, baseRequest)).rejects.toBe(failure);
   });
