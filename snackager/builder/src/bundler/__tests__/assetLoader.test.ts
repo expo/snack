@@ -89,6 +89,43 @@ it('emits every scale of an asset and registers it with the files it found', asy
   });
 });
 
+it("registers a platform's own files at the size of their smallest scale", async () => {
+  fixture.write(path.join(packageRoot, 'image@2x.ios.png'), png(40, 20));
+  fixture.write(path.join(packageRoot, 'image@3x.ios.png'), png(60, 30));
+  fixture.write(path.join(packageRoot, 'font.ios.ttf'), 'ios font');
+  fixture.write(path.join(packageRoot, 'font.web.ttf'), 'web font');
+  const ios = await compileFor('ios');
+  expect(ios.errors).toEqual([]);
+  const { image, font } = runBundle(ios.files['bundle.js'], { AssetRegistry }).fixture;
+  expect(image).toMatchObject({ name: '_image', width: 20, height: 10, scales: [2, 3] });
+  expect(image.fileHashes).toEqual([md5(png(40, 20)), md5(png(60, 30))]);
+  expect(font).toMatchObject({ name: '_font', scales: [1], hash: md5(Buffer.from('ios font')) });
+
+  const web = await compileFor('web');
+  const { font: url } = runBundle(web.files['bundle.js'], { AssetRegistry }).fixture;
+  const file = url.replace('https://cdn.example/fixture-ios/', '../ios/');
+  expect(web.files[file].toString()).toBe('web font');
+});
+
+it('loads the native file that an import names, and the file that the browser field names', async () => {
+  fixture.writeManifest(
+    { browser: { './image.png': './replacement.png' } },
+    path.join(packageRoot, 'package.json'),
+  );
+  fixture.write(
+    path.join(packageRoot, 'index.js'),
+    'module.exports = { image: require("./image.png"), native: require("./assets/icon.native.png") };',
+  );
+  fixture.write(path.join(packageRoot, 'replacement.png'), png(5, 5));
+  fixture.write(path.join(packageRoot, 'assets/icon.native.png'), png(7, 7));
+  fixture.write(path.join(packageRoot, 'assets/icon.ios.png'), png(8, 8));
+  const { errors, files } = await compileFor('ios');
+  expect(errors).toEqual([]);
+  const { image, native } = runBundle(files['bundle.js'], { AssetRegistry }).fixture;
+  expect(image).toMatchObject({ name: '_replacement', width: 5 });
+  expect(native).toMatchObject({ name: 'assets_icon', width: 7 });
+});
+
 it("emits the same files and bundle in whatever order a folder lists an asset's scales", async () => {
   const { files } = await compileFor('ios');
   const reversed = await compileFor('ios', (compiler) => {

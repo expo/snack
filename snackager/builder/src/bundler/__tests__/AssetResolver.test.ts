@@ -6,47 +6,48 @@ import AssetResolver from '../AssetResolver';
 import getResolverConfig from '../getResolverConfig';
 
 describe('collect', () => {
-  it('maps each scale of an image to its file for the platform', () => {
-    const list = [
-      'image.png',
-      'image@1.5x.png',
-      'image@2x.png',
-      'image@3x.ios.png',
-      'image@3x.android.png',
-      'image.jpg',
-      'image-dark.png',
-      'other.png',
-    ];
-    expect(AssetResolver.collect(list, { name: 'image', type: 'png', platform: 'ios' })).toEqual({
-      '@1x': { platform: undefined, name: 'image.png' },
-      '@1.5x': { platform: undefined, name: 'image@1.5x.png' },
-      '@2x': { platform: undefined, name: 'image@2x.png' },
-      '@3x': { platform: 'ios', name: 'image@3x.ios.png' },
-    });
-  });
-
-  it('keys a platform variant of a file that is not an image by its platform suffix', () => {
-    const list = ['font.ttf', 'font@2x.ttf', 'font.ios.ttf', 'font.web.ttf'];
-    expect(AssetResolver.collect(list, { name: 'font', type: 'ttf', platform: 'ios' })).toEqual({
-      '@1x': { platform: undefined, name: 'font.ttf' },
-      '.ios': { platform: undefined, name: 'font.ios.ttf' },
-    });
-  });
-
-  it.each([
-    ['ios', ['image.native.png', 'image.png'], 'image.native.png'],
-    ['ios', ['image.png', 'image.native.png'], 'image.native.png'],
-    ['ios', ['image.png', 'image.ios.png'], 'image.ios.png'],
-    ['ios', ['image.ios.png', 'image.png'], 'image.png'],
-    ['ios', ['image.native.png', 'image.ios.png'], 'image.ios.png'],
-    ['ios', ['image.ios.png', 'image.native.png', 'image.png'], 'image.native.png'],
-    ['ios', ['image.png', 'image@1x.png'], 'image.png'],
-    ['web', ['image.png', 'image.web.png'], 'image.web.png'],
-    ['web', ['image.web.png', 'image.png'], 'image.png'],
-  ])('picks the %s variant of %j as %s', (platform, list, name) => {
-    expect(AssetResolver.collect(list, { name: 'image', type: 'png', platform })['@1x'].name).toBe(
-      name,
-    );
+  it.each<{ rule: string; files: string[]; ios: string[]; web: string[] }>([
+    {
+      rule: 'takes every scale from files without a suffix, from smallest to largest',
+      files: ['icon@3x.png', 'icon@1.5x.png', 'icon.png', 'icon@10x.png', 'icon.jpg', 'icon-b.png'],
+      ios: ['icon.png 1', 'icon@1.5x.png 1.5', 'icon@3x.png 3', 'icon@10x.png 10'],
+      web: ['icon.png 1', 'icon@1.5x.png 1.5', 'icon@3x.png 3', 'icon@10x.png 10'],
+    },
+    {
+      rule: "takes every scale from a platform's own files when it has any",
+      files: ['icon.png', 'icon@2x.png', 'icon@3x.ios.png', 'icon@2x.web.png', 'icon.web.png'],
+      ios: ['icon@3x.ios.png 3'],
+      web: ['icon.web.png 1', 'icon@2x.web.png 2'],
+    },
+    {
+      rule: 'prefers files without a suffix to native files',
+      files: ['icon.native.png', 'icon@2x.native.png', 'icon.android.png', 'icon@3x.png'],
+      ios: ['icon@3x.png 3'],
+      web: ['icon@3x.png 3'],
+    },
+    {
+      rule: 'uses native files when there are no others, except on web',
+      files: ['icon.native.png', 'icon@2x.native.png', 'icon.android.png'],
+      ios: ['icon.native.png 1', 'icon@2x.native.png 2'],
+      web: [],
+    },
+    {
+      rule: 'takes one file per scale',
+      files: ['icon@1x.png', 'icon.png', 'icon@2.0x.png', 'icon@2x.png'],
+      ios: ['icon.png 1', 'icon@2.0x.png 2'],
+      web: ['icon.png 1', 'icon@2.0x.png 2'],
+    },
+    { rule: 'finds nothing', files: ['icon.android.png', 'icons.png', 'Icon\r'], ios: [], web: [] },
+  ])('$rule', ({ files, ios, web }) => {
+    const collect = (platform: string): string[] =>
+      AssetResolver.collect(files, 'icon.png', platform).map(
+        ({ name, scale }) => `${name} ${scale}`,
+      );
+    expect(collect('ios')).toEqual(ios);
+    expect(collect('web')).toEqual(web);
+    // The order that a folder lists its files in varies
+    files.reverse();
+    expect(collect('ios')).toEqual(ios);
   });
 });
 
@@ -89,7 +90,7 @@ describe('resolution', () => {
     });
   });
 
-  it.each(['./missing.png', './missing/image.png'])(
+  it.each(['./missing.png', './missing/image.png', './image@2x.png', './image.ios.png'])(
     'fails to resolve %s, which has no variant',
     async (request) => {
       files.writeFileSync('/package.json', '{}');

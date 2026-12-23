@@ -11,6 +11,7 @@ const cacheBusting: { version: number; packages: { [name: string]: number } } = 
    * requested.
    * */
   packages: {
+    'react-native-calendars(/.*)?': 1,
     'react-native-reanimated': 3,
     moti: 3,
     '@motify/interactions': 3,
