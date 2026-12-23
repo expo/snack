@@ -2,7 +2,7 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import { createGunzip, gzip } from 'node:zlib';
 
-import { buildError, type Frame, maxOutputBytes } from './protocol';
+import { buildError, type Frame, maxOutputBytes, maxOutputFiles } from './protocol';
 
 export type Artifact = {
   platform: string;
@@ -61,7 +61,7 @@ export async function receiveArtifacts(
     }
     paths.add(platform + '/' + path);
     transmitted += body.length;
-    if (paths.size > 2000 || transmitted > maxOutputBytes) {
+    if (paths.size > maxOutputFiles || transmitted > maxOutputBytes) {
       throw new Error('Build output exceeds 2,000 files or 64 MiB.');
     }
     const contents = encoding === 'gzip' ? createGunzip().end(body) : [body];

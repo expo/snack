@@ -15,8 +15,8 @@ const installPackage = mock(async () => installed);
 const packageBundle = mock();
 mock.module('../utils/installPackage', () => ({ default: installPackage }));
 mock.module('../utils/packageBundle', () => ({ default: packageBundle }));
-const checkFontPackageSize = mock(async () => {});
-mock.module('../utils/checkFontPackageSize', () => ({ default: checkFontPackageSize }));
+const checkOutputSize = mock(async () => {});
+mock.module('../utils/checkOutputSize', () => ({ default: checkOutputSize }));
 const { runBuild }: typeof import('../runBuild') = require('../runBuild');
 
 const job: BuildJob = {
@@ -54,9 +54,9 @@ it('releases the installed packages when bundling fails', async () => {
 it('fails when the check of the output fails', async () => {
   packageBundle.mockResolvedValue({ ios: { 'bundle.js': Buffer.from('ios') } });
   const failure = new PackageTooLargeError('Import single fonts');
-  checkFontPackageSize.mockRejectedValueOnce(failure);
+  checkOutputSize.mockRejectedValueOnce(failure);
   await expect(runBuild(job)).rejects.toBe(failure);
-  expect(checkFontPackageSize).toHaveBeenCalledWith(job, installed.cwd, [
+  expect(checkOutputSize).toHaveBeenCalledWith(job, installed.cwd, [
     { platform: 'ios', path: 'bundle.js', body: Buffer.from('ios'), encoding: 'identity' },
   ]);
   expect(release).toHaveBeenCalledTimes(1);

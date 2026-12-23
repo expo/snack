@@ -1,6 +1,6 @@
 import { type Registry, UnsupportedSpecifierError } from 'smolpm';
 
-import checkFontPackageSize from './utils/checkFontPackageSize';
+import checkOutputSize from './utils/checkOutputSize';
 import installPackage from './utils/installPackage';
 import packageBundle from './utils/packageBundle';
 import type { Artifact } from '../../shared/artifacts';
@@ -22,7 +22,7 @@ export async function runBuild(job: BuildJob, registry?: Registry): Promise<Arti
           encoding: 'identity',
         })),
       );
-      await checkFontPackageSize(job, installed.cwd, files);
+      await checkOutputSize(job, installed.cwd, files);
       return files;
     } finally {
       await installed.view.release();

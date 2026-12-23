@@ -40,6 +40,8 @@ The sandbox shares the instance’s memory. When the kernel kills the sandbox fo
 
 The supervisor checks paths, platforms, duplicate files and total size. With `SNACKAGER_GZIP=1`, which the Snackager builder module sets, it gzips JavaScript and maps at level 6 when that saves space. The Snackager API verifies the received encoding and decoded size before writing anything. Each build allows 2,000 files and 64 MiB each of transmitted and decoded data. Every requested platform needs a `bundle.js`.
 
+A package that exceeds 256 MiB of downloads, 2,000 files or 64 MiB of output gets HTTP 422 with a message that names the limit, and the Snackager API caches that failure for a day. The sandboxed bundler checks its output before sending it, because the supervisor stops reading at the limit and cannot say how large the output is. The supervisor checks again, since it does not trust the sandbox, and reports output over a limit as an unexpected failure.
+
 The sandboxed bundler returns one copy of each asset, such as an image or a font, in the folder of one platform, the first by name that has an entry. Every platform’s bundle loads its assets from that folder. An asset’s path includes a hash of the names and contents of its files at every scale, because platforms can resolve the same asset to different files.
 
 ## Publication

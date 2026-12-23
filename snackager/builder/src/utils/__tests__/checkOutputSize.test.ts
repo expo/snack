@@ -5,8 +5,8 @@ import path from 'node:path';
 
 import type { Artifact } from '../../../../shared/artifacts';
 import { PackageTooLargeError } from '../../../../shared/errors';
-import { type BuildJob, MiB } from '../../../../shared/protocol';
-import checkFontPackageSize from '../checkFontPackageSize';
+import { type BuildJob, maxOutputFiles, MiB } from '../../../../shared/protocol';
+import checkOutputSize from '../checkOutputSize';
 
 const name = '@expo-google-fonts/noto-serif-sc';
 let root: string;
@@ -46,10 +46,26 @@ const importable = {
 };
 
 it.each([
-  { when: 'the output fits', fonts: [30 * MiB, 30 * MiB] },
-  { when: 'the import is already a subpath', job: { deep: '400Regular' } },
-  { when: 'the package is not a Google Fonts package', job: { name: 'fixture' } },
-  { when: 'the largest font is over the limit by itself', fonts: [64 * MiB, MiB] },
+  {
+    when: 'the import is already a subpath',
+    job: { deep: '400Regular' },
+    handle: `${name}/400Regular@0.4.4`,
+  },
+  {
+    when: 'the package is not a Google Fonts package',
+    job: { name: 'fixture' },
+    handle: 'fixture@0.4.4',
+  },
+  {
+    when: 'the largest font is over the limit by itself',
+    fonts: [64 * MiB, MiB],
+    output: '65.1 MiB of files, over the 64 MiB limit',
+  },
+  {
+    when: 'the output has too many files',
+    fonts: Array(maxOutputFiles).fill(0),
+    output: '2,001 files, over the 2,000-file limit',
+  },
   {
     when: 'the fonts have no folders of their own',
     package: {
@@ -61,11 +77,34 @@ it.each([
     when: 'a font folder exports another name',
     package: { ...importable, '700Bold/index.js': folderIndex('400Regular') },
   },
-  { when: 'the output has a font that no folder exports', fonts: [30 * MiB, 30 * MiB, 30 * MiB] },
+  {
+    when: 'the output has a font that no folder exports',
+    fonts: [30 * MiB, 30 * MiB, 30 * MiB],
+    output: '90.1 MiB of files, over the 64 MiB limit',
+  },
   { when: 'useFonts has no path of its own', package: { ...importable, 'useFonts.js': '' } },
-])('gives no advice when $when', async ({ package: files = importable, fonts, job }) => {
-  const directory = await writePackage(files);
-  await check({ directory, fonts, ...job });
+])(
+  'names the limit without advice on fonts when $when',
+  async ({
+    package: files = importable,
+    fonts,
+    job,
+    handle = `${name}@0.4.4`,
+    output = '80.1 MiB of files, over the 64 MiB limit',
+  }) => {
+    const directory = await writePackage(files);
+    const failure = await check({ directory, fonts, ...job }).catch((e) => e);
+    expect(failure).toBeInstanceOf(PackageTooLargeError);
+    expect(failure.message).toBe(
+      `Bundling ${handle} produces ${output} for one build. Try a smaller package. An older version may also fit.`,
+    );
+  },
+);
+
+it('accepts output at both limits', async () => {
+  // The bundle is one of the files and holds 1 KiB
+  const fonts = [64 * MiB - 1024, ...Array(maxOutputFiles - 2).fill(0)];
+  await check({ directory: root, fonts });
 });
 
 function check({
@@ -81,7 +120,7 @@ function check({
 }): Promise<void> {
   const job = { pkg: { name: packageName, version: '0.4.4' }, deep } as BuildJob;
   const files = fonts.map((size, i) => artifact(`assets/${i}/font.ttf`, size));
-  return checkFontPackageSize(job, directory, [artifact('bundle.js', 1024), ...files]);
+  return checkOutputSize(job, directory, [artifact('bundle.js', 1024), ...files]);
 }
 
 function artifact(filePath: string, size: number): Artifact {
