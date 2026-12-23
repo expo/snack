@@ -21,6 +21,7 @@ const cacheBusting: { version: number; packages: { [name: string]: number } } = 
     '@react-navigation/drawer': 3,
     'react-native-svg': 1,
     'firebase(/.*)?': 2,
+    'viem(/.*)?': 1,
   },
 };
 

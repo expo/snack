@@ -151,7 +151,7 @@ async function packageBundleUnsafe({
         path: `/${platform}`,
         filename: 'bundle.js',
         library: request,
-        publicPath: `${base}-${platform}`,
+        publicPath: `${base}-${platform}/`,
       },
       assets,
       externals,

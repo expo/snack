@@ -195,6 +195,40 @@ it('bundles the platforms whose entry resolves and leaves the others empty', asy
   );
 });
 
+it('keeps lazily imported code in bundle.js and serves other files by their URL', async () => {
+  fixture.write(
+    'index.js',
+    `exports.load = () => import("./lazy");
+     exports.json = require("./data.json");
+     exports.urls = [
+       new URL("./data.bin", import.meta.url),
+       new URL("./data.json", import.meta.url),
+       new URL("./script.js", import.meta.url),
+       new URL("./image.png", import.meta.url),
+     ];`,
+  );
+  fixture.write('lazy.js', 'globalThis.loaded = true; export default "lazy";');
+  const served = ['data', '{"a":1}', 'class Script { static { self.ready = true; } }', 'image'];
+  fixture.write('data.bin', served[0]);
+  fixture.write('data.json', served[1]);
+  fixture.write('script.js', served[2]);
+  fixture.write('image.png', served[3]);
+  const platforms = ['ios', 'android', 'web'];
+  const files = await packageBundle(fixture.bundleOptions({ platforms }));
+  for (const platform of platforms) {
+    expect(Object.keys(files[platform])).toHaveLength(1 + served.length);
+    const { load, json, urls } = runBundle(files[platform]['bundle.js']).fixture;
+    expect(globalThis).not.toHaveProperty('loaded');
+    expect((await load()).default).toBe('lazy');
+    delete (globalThis as { loaded?: boolean }).loaded;
+    expect(json).toEqual({ a: 1 });
+    const names = urls.map((url: URL) =>
+      url.href.replace(`https://cdn.example/fixture-${platform}/`, ''),
+    );
+    expect(names.map((name: string) => files[platform][name].toString())).toEqual(served);
+  }
+});
+
 it('publishes one copy of each asset and points every platform at the files it resolves', async () => {
   fixture.write(
     'index.js',

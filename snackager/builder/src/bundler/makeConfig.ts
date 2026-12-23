@@ -69,6 +69,8 @@ export default ({
       ? require.resolve('./transformLoader')
       : require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
+  // Let webpack publish the file of a `new URL('./file', import.meta.url)` unchanged
+  const notByUrl = { not: ['url'] };
 
   return {
     context: resolvedPackageRoot,
@@ -77,6 +79,9 @@ export default ({
     output: {
       ...output,
       libraryTarget: 'commonjs',
+      // Leave out webpack's loader for other chunks. It needs a DOM, and in a bundle that refers to a
+      // file by its URL it reads `document` at startup, which stops the bundle on native platforms.
+      chunkLoading: false,
     },
     optimization: {
       moduleIds: 'size',
@@ -88,6 +93,8 @@ export default ({
       // https://stackoverflow.com/questions/64818489/webpack-omit-creation-of-license-txt-files
       minimizer: [
         new TerserPlugin({
+          // Leave out scripts that a package refers to by URL, which are published as they are
+          include: /bundle\.js$/,
           extractComments: false,
           // The compiled bundler cannot load Terser's worker script from disk
           parallel: process.env.SNACKAGER_BUNDLER !== '1',
@@ -101,15 +108,19 @@ export default ({
       new RestrictLoadersPlugin([scriptLoader, assetLoader]),
       new RestrictFilesPlugin(root),
       new MinifyOncePlugin(minifiedSources ?? new Map()),
+      // Put the code of every import() in bundle.js, where it still runs only when imported
+      new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
       new webpack.DefinePlugin({
         'process.env': { NODE_ENV: JSON.stringify('production') },
         __DEV__: JSON.stringify(false),
       }),
     ],
+    experiments: { layers: true },
     module: {
       rules: [
         {
           test: /\.[cm]?(js|tsx?)$/,
+          dependency: notByUrl,
           type: 'javascript/auto',
           parser: {
             requireEnsure: false,
@@ -118,6 +129,7 @@ export default ({
         },
         {
           test: /\.[cm]?(js|tsx?)$/,
+          dependency: notByUrl,
           use: {
             loader: scriptLoader,
             options: {
@@ -159,6 +171,7 @@ export default ({
         },
         {
           test: /\.(bmp|gif|jpg|jpeg|png|svg|mp4|ttf|otf)$/,
+          dependency: notByUrl,
           use: {
             loader: assetLoader,
             options: {
@@ -170,6 +183,9 @@ export default ({
             },
           },
         },
+        // Without a loader, as with JSON, webpack takes an imported file and the same file referred to
+        // by URL for one module. The layer keeps them apart.
+        { dependency: 'url', layer: 'url' },
       ],
     },
     externals: [
