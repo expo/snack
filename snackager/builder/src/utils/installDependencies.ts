@@ -39,7 +39,9 @@ export async function installAndMount(
     store: options.storeDir,
     resources: options.resources,
     unpack: options.unpack,
-    skip: (name) => isExternal(name) && !options.extraDeps.has(name),
+    // Leave out type packages, which hold no code to bundle
+    skip: (name) =>
+      (isExternal(name) || name.startsWith('@types/')) && !options.extraDeps.has(name),
   }).catch((e: unknown) => {
     throw classifyInstallFailure(e);
   });

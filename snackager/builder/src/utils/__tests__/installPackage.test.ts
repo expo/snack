@@ -70,6 +70,7 @@ describe('installPackage', () => {
       },
       mobx: {
         version: '6.0.0',
+        dependencies: { '@types/react': '*' },
         files: {
           'index.js': 'module.exports = { mobx: true };',
           'prebuilds/linux-x64/meta.json': '{}',
@@ -105,7 +106,7 @@ describe('installPackage', () => {
           path.join(installed.mountRoot, 'node_modules/mobx/prebuilds/linux-x64/meta.json'),
         ),
       ).toBe(false);
-      for (const skipped of ['expo', 'expo-cli']) {
+      for (const skipped of ['expo', 'expo-cli', '@types/react']) {
         expect(() =>
           fs.readFileSync(
             path.join(installed.mountRoot, 'node_modules', skipped, 'package.json'),
@@ -117,6 +118,19 @@ describe('installPackage', () => {
       await installed.view.release();
     }
     expect(() => fs.readFileSync(path.join(installed.cwd, 'index.js'), 'utf8')).toThrow(/ENOENT/);
+  });
+
+  it('installs a type package on request', async () => {
+    const registry = mockRegistry({ '@types/fixture': { files: { 'index.d.ts': 'export {};' } } });
+    const installed = await installPackage(
+      { name: '@types/fixture', version: '1.0.0' },
+      { registry, storeDir },
+    );
+    try {
+      expect(fs.existsSync(path.join(installed.cwd, 'index.d.ts'))).toBe(true);
+    } finally {
+      await installed.view.release();
+    }
   });
 
   it('installs from the configured registry into the temporary folder by default', async () => {
