@@ -29,19 +29,11 @@ type AssetPair = {
   content: Buffer;
 };
 
-const assetLoader: RawLoaderDefinitionFunction = async function (this, content) {
+const assetLoader: RawLoaderDefinitionFunction = async function (this) {
   this.cacheable();
 
   const config: Config = this.getOptions() as any;
   const filepath = resolvePackageFile(config.root, this.resourcePath);
-
-  let info: ImageSize | null = null;
-
-  try {
-    info = size(content);
-  } catch {
-    // Asset is not an image
-  }
 
   const dirname = path.dirname(filepath);
   const { packageRoot } = config;
@@ -49,9 +41,10 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
     dirname === packageRoot || dirname.startsWith(`${packageRoot}${path.sep}`)
       ? path.relative(packageRoot, dirname)
       : path.relative(config.root, dirname);
-  const type = path.extname(filepath).replace(/^\./, '');
-  const suffix = `(@\\d+(\\.\\d+)?x)?(\\.(${config.platform}|native))?\\.${type}$`;
-  const filename = path.basename(filepath).replace(new RegExp(suffix), '');
+  const { asset, suffix } = AssetResolver.parse(path.basename(filepath), config.platform);
+  const extension = path.extname(asset);
+  const type = extension.slice(1);
+  const filename = path.basename(asset, extension);
   const longname = `${`${url.replace(/\//g, '_')}_${filename}`
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '')}`;
@@ -66,21 +59,14 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
     }),
   );
 
-  const map = AssetResolver.collect(result, {
-    name: filename,
-    type,
-    platform: config.platform,
-  });
-
-  // Sort the scales, since the order that a folder lists its files in varies. The name of the asset's
-  // published folder depends on their order, and expo-asset finds a scale's hash by its index.
-  const scaleOf = (key: string): number => Number(key.replace(/[^\d.]/g, ''));
-  const keys = Object.keys(map).sort((a, b) => scaleOf(a) - scaleOf(b));
-  const scales = keys.map(scaleOf);
+  // Keep the scales in order: the name of the asset's published folder depends on it, and expo-asset
+  // finds a scale's hash by its index
+  const files = AssetResolver.collect(result, asset, config.platform, suffix);
+  const scales = files.map(({ scale }) => scale);
 
   const pairs = await Promise.all(
-    keys.map<Promise<AssetPair>>((scale) => {
-      const filename = resolvePackageFile(config.root, path.join(dirname, map[scale].name));
+    files.map<Promise<AssetPair>>(({ name, scale }) => {
+      const filename = resolvePackageFile(config.root, path.join(dirname, name));
       this.addDependency(filename);
 
       return new Promise((resolve, reject) =>
@@ -89,7 +75,7 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
             reject(err);
           } else {
             resolve({
-              name: `${longname}${scale === '@1x' ? '' : scale}.${type}`,
+              name: `${longname}${scale === 1 ? '' : `@${scale}x`}.${type}`,
               content: res,
             });
           }
@@ -97,6 +83,14 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
       );
     }),
   );
+
+  let info: ImageSize | null = null;
+
+  try {
+    info = size(pairs[0].content);
+  } catch {
+    // Asset is not an image
+  }
 
   const hashes: string[] = pairs.map((item) => hasha(item.content, { algorithm: 'md5' }));
 
@@ -117,7 +111,7 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
   const isFont = /(ttf|otf)$/i.test(type);
   if (isFont && config.platform === 'web') {
     return `
-      module.exports = ${JSON.stringify(`${location}/${longname}.${type}`)};
+      module.exports = ${JSON.stringify(`${location}/${pairs[0].name}`)};
     `;
   }
 
@@ -126,8 +120,8 @@ const assetLoader: RawLoaderDefinitionFunction = async function (this, content) 
     module.exports = AssetRegistry.registerAsset({
       httpServerLocation: ${JSON.stringify(location)},
       name: ${JSON.stringify(longname)},
-      width: ${info ? info.width : JSON.stringify(null)},
-      height: ${info ? info.height : JSON.stringify(null)},
+      width: ${info ? info.width / scales[0] : JSON.stringify(null)},
+      height: ${info ? info.height / scales[0] : JSON.stringify(null)},
       type: ${JSON.stringify(type)},
       hash: ${JSON.stringify(hashes.join())},
       fileHashes: ${JSON.stringify(hashes)},
