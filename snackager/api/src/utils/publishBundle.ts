@@ -15,17 +15,20 @@ export async function publishBundle(
 ): Promise<void> {
   const local = process.env.DEBUG_LOCAL_FILES;
   const platforms = new Set(files.map((file) => file.platform));
-  await finishWrites(
-    files.map(async (file) => {
-      const key = `${handle}-${file.platform}/${file.path}`;
-      if (local) {
-        const filename = path.join(config.tmpdir, 'output', key);
-        await Bun.write(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
-      } else {
-        await uploadFile(key, file.body, file.encoding);
-      }
-    }),
-  );
+  const write = async (file: Artifact): Promise<void> => {
+    const key = `${handle}-${file.platform}/${file.path}`;
+    if (local) {
+      const filename = path.join(config.tmpdir, 'output', key);
+      await Bun.write(filename, file.encoding === 'gzip' ? gunzipSync(file.body) : file.body);
+    } else {
+      await uploadFile(key, file.body, file.encoding);
+    }
+  };
+  // Write each bundle.js after the files it loads, which can be in another platform's folder. If an
+  // overlapping build has already marked a platform complete, its new bundle.js is public at once.
+  const isBundle = (file: Artifact): boolean => file.path === 'bundle.js';
+  await finishWrites(files.filter((file) => !isBundle(file)).map(write));
+  await finishWrites(files.filter(isBundle).map(write));
 
   for (const platform of platforms) {
     const prefix = handle + '-' + platform;

@@ -42,6 +42,6 @@ The supervisor checks paths, platforms, duplicate files and total size. With `SN
 
 ## Publication
 
-Only the Snackager API publishes. It uploads the exact received bytes and sets `Content-Encoding: gzip` on compressed objects. It waits for every file upload before writing redirects and completion markers. Redis records completion or failure after writes settle. When the Snackager builder fails, the build fails; the Snackager API never falls back to building the package itself.
+Only the Snackager API publishes. It uploads the exact received bytes and sets `Content-Encoding: gzip` on compressed objects. It uploads each `bundle.js` after the files it loads, because the bundle is public at once if an overlapping build has already marked its platform complete. It waits for every file upload before writing redirects and completion markers. Redis records completion or failure after writes settle. When the Snackager builder fails, the build fails; the Snackager API never falls back to building the package itself.
 
 The [optional loader](../snackager/builder/src/bundler/transformLoader.ts) uses noxcturnal only for selected versioned packages. Babel handles worklets, Expo Router, React Native codegen and unsupported transforms. The sandboxed bundler keeps class lowering enabled.
