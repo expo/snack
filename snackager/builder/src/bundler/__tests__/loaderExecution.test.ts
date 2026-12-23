@@ -146,16 +146,105 @@ it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () 
   expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
 });
 
-it('lowers async functions with noxcturnal so older Hermes versions can run the bundle', async () => {
-  fixture.write('index.js', 'module.exports = async function load() { await null; return 42; };');
+it('targets legacy Hermes on native and modern browsers on web', async () => {
   installBabelRuntime();
-  const babel = await bundleFixturePackage();
-  const files = await bundleFixturePackage({ noxcturnal: true });
-  // Babel also lowers async functions, so check that noxcturnal transformed the module
-  expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
-  const code = files.web['bundle.js'].toString();
-  expect(code).not.toMatch(/\basync\b/);
-  expect(await runBundle(code).fixture()).toBe(42);
+  fixture.write(
+    'index.js',
+    `module.exports = (async function load({ key, ...rest } = {}, ...args) {
+      await null;
+      const match = /(?<word>[a-z]+)/u.exec(key);
+      return { ...rest, word: match.groups.word, count: args.length };
+    })({ key: 'hello', value: 42 }, 1, 2);`,
+  );
+  const files = await bundleFixturePackage({
+    noxcturnal: true,
+    platforms: ['ios', 'android', 'web'],
+  });
+  for (const platform of ['ios', 'android', 'web']) {
+    const code = files[platform]['bundle.js'].toString();
+    if (platform === 'web') {
+      expect(code).toMatch(/\basync\b/);
+    } else {
+      expect(code).not.toMatch(/\basync\b|\(\?<word>|\.\.\./);
+    }
+    expect(await runBundle(code).fixture).toEqual({
+      word: 'hello',
+      value: 42,
+      count: 2,
+    });
+  }
+});
+
+it('binds async helpers and preserves enumerable symbols in object rest', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `const key = Symbol();
+     const load = async ({ x, ...rest }) => [x, rest[key]];
+     module.exports = load({ x: 1, [key]: 2 });`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(await runBundle(files.ios['bundle.js'].toString()).fixture).toEqual([1, 2]);
+});
+
+it('lowers private fields and static blocks in initialization order', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `
+    class Counter {
+      static initial = 40;
+      static { this.initial++; }
+      #value = Counter.initial;
+      read() { return #value in this && ++this.#value; }
+    }
+    module.exports = new Counter().read();
+  `,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(runBundle(files.ios['bundle.js'].toString()).fixture).toBe(42);
+});
+
+it('uses the Babel runtime resolved from each dependency', async () => {
+  installBabelRuntime();
+  fixture.write('index.js', 'module.exports = require("./nested");');
+  fixture.write(
+    'nested/node_modules/@babel/runtime/package.json',
+    JSON.stringify({
+      name: '@babel/runtime',
+      version: '7.0.0',
+    }),
+  );
+  fixture.write('nested/index.js', 'module.exports = /(?<word>abc)/.exec("abc").groups.word;');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['android'] });
+  const code = files.android['bundle.js'].toString();
+  expect(code).not.toContain('(?<word>');
+  expect(runBundle(code).fixture).toBe('abc');
+});
+
+it('supports delegated async generators with a pre-7.19 Babel runtime', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'node_modules/@babel/runtime/package.json',
+    JSON.stringify({ name: '@babel/runtime', version: '7.18.9' }),
+  );
+  // The old helper requires a second argument that newer transforms omit.
+  fixture.write(
+    'node_modules/@babel/runtime/helpers/asyncGeneratorDelegate.js',
+    `module.exports = (inner, awaitWrap) => ({
+      [Symbol.iterator]() { return this; },
+      next() { return { value: awaitWrap(inner.next()), done: false }; }
+    });`,
+  );
+  fixture.write(
+    'index.js',
+    'async function* values() { yield* [42]; } module.exports = values().next();',
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(await runBundle(files.ios['bundle.js'].toString()).fixture).toEqual({
+    value: 42,
+    done: false,
+  });
 });
 
 it('bundles a CommonJS helper when noxcturnal leaves an ESM helper import to Babel', async () => {

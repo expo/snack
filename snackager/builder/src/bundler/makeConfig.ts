@@ -64,10 +64,10 @@ export default ({
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
   // These plugins need the original AST before any other transform runs
-  const scriptLoader =
-    noxcturnal && !reanimatedPlugin && !expoRouterPlugin
-      ? require.resolve('./transformLoader')
-      : require.resolve('babel-loader');
+  const useNoxcturnal = noxcturnal && !reanimatedPlugin && !expoRouterPlugin;
+  const scriptLoader = useNoxcturnal
+    ? require.resolve('./transformLoader')
+    : require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
   // Let webpack publish the file of a `new URL('./file', import.meta.url)` unchanged
   const notByUrl = { not: ['url'] };
@@ -136,6 +136,7 @@ export default ({
               // Reuse a file's Babel output on later platforms, which transform it the same way
               cacheDirectory: babelCacheDirectory,
               cacheCompression: false,
+              ...(useNoxcturnal ? { caller: { platform } } : {}),
               babelrc: false,
               configFile: false,
               presets: [

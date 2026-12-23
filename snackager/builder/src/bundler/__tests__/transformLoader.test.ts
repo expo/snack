@@ -12,12 +12,19 @@ it.each([
   ['component.js', 'module.exports = "codegenNativeComponent";'],
   ['commands.js', 'module.exports = "codegenNativeCommands";'],
   ['helper.js', 'module.exports = require("@babel/runtime/helpers/esm/extends");'],
-  ['bailout.mtsx', 'module.exports = 42;'],
+  ['bailout.mtsx', '/* @flow */ module.exports = 42;'],
   ['flow.js', 'opaque type Token = string; module.exports = 42;'],
 ])('passes %s and its input map to Babel', (filename, source) => {
-  const context: Pick<LoaderContext, 'resourcePath' | 'callback'> = {
+  const callback = mock();
+  const context: Pick<
+    LoaderContext,
+    'resourcePath' | 'callback' | 'async' | 'getOptions' | 'resolve'
+  > = {
+    getOptions: mock().mockReturnValue({ caller: { platform: 'ios' } }),
+    async: () => callback,
+    resolve: (_context, _request, done) => done(new Error('No runtime')),
     resourcePath: filename,
-    callback: mock(),
+    callback,
   };
   const inputMap = { version: 3, sources: [filename], names: [], mappings: 'AAAA' };
   transformLoader.call(context as LoaderContext, source, inputMap);
