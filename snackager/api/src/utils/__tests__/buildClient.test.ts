@@ -43,7 +43,6 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
   const request = spyOnFetch()
     .mockResolvedValueOnce(new Response('fixture'))
     .mockResolvedValueOnce(new Response('Server Error', { status: 500 }))
-    .mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
     .mockResolvedValueOnce(new Response(await buffer(stream)));
   expect(await buildPackage(job)).toEqual([
@@ -57,7 +56,7 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
   );
   expect(timeout.mock.calls).toEqual([[10_000], [360_000]]);
   const deadline = timeout.mock.results[1].value;
-  expect(request).toHaveBeenCalledTimes(5);
+  expect(request).toHaveBeenCalledTimes(4);
   for (const [input, init] of request.mock.calls.slice(1)) {
     expect(input).toBe(url + '/build');
     expect(deadline).toBe(init?.signal);
@@ -68,8 +67,8 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
       body: JSON.stringify(job),
     });
   }
-  expect(warn).toHaveBeenCalledTimes(3);
-  expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000, 4_000]);
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000]);
   for (const [, , options] of sleep.mock.calls) {
     expect(deadline).toBe(options?.signal);
   }
@@ -139,13 +138,13 @@ it('cancels the body of a failed answer, which frees its connection', async () =
   expect(cancelled).toEqual(['metadata server', 'builder']);
 });
 
-it('gives up on a build that Cloud Run turns away after the last retry', async () => {
+it('gives up on a build that Cloud Run refuses three times', async () => {
   spyOn(logger, 'warn').mockReturnValue(undefined);
   const request = spyOnFetch().mockResolvedValueOnce(new Response('fixture'));
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     request.mockResolvedValueOnce(new Response(null, { status: 429 }));
   }
   await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 429');
-  expect(request).toHaveBeenCalledTimes(6);
-  expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000, 4_000, 8_000]);
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000]);
 });

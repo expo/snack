@@ -6,8 +6,8 @@ import { receiveArtifacts, type Artifact } from '../../../shared/artifacts';
 import logger from '../../../shared/logger';
 import { type BuildJob, maxOutputBytes, readFrames } from '../../../shared/protocol';
 
-// Allow for cold starts, which took about three seconds during the observed burst
-const retryDelaysMs = [1_000, 2_000, 4_000, 8_000];
+// Send a build at most three times: each repeat adds load while the builder is short of instances
+const retryDelaysMs = [1_000, 2_000];
 
 export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
   const url = process.env.BUILDER_URL;
@@ -55,9 +55,10 @@ async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
     }
     // Cancel the body to release the connection
     await response.body?.cancel();
-    // Cloud Run answers 429 or 500 when no instance frees up in time, and says so in its log but not
-    // in its response. The supervisor sends neither status. An instance that dies mid-build can also
-    // answer 500, and the deadline that all attempts share bounds the cost of repeating that build.
+    // Cloud Run answers 429 or 500 when no instance is available in time, and says so in its log but
+    // not in its response. The supervisor sends neither status. An instance that dies mid-build can
+    // also answer 500, and the deadline that all attempts share bounds the cost of repeating that
+    // build.
     // See https://docs.cloud.google.com/run/docs/troubleshooting#abort-request
     const retryable = response.status === 429 || response.status === 500;
     const delayMs = retryDelaysMs[attempt];
