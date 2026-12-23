@@ -12,7 +12,7 @@ exports[`dependencies adds dependencies 1`] = `
   },
   "expo-font": {
     "version": "8.1.0",
-    "wantedVersion": "~56.0.7",
+    "wantedVersion": "~58.0.12",
   },
   "react-native-paper": {
     "handle": "snackager-1/react-native-paper@3.10.1",
@@ -108,27 +108,27 @@ exports[`dependencies reports missing peer dependencies 1`] = `
       "@react-navigation/stack",
       "@react-navigation/drawer",
     ],
-    "wantedVersion": "~2.31.1",
+    "wantedVersion": "~3.3.0",
   },
   "react-native-reanimated": {
     "dependents": [
       "@react-navigation/drawer",
     ],
-    "wantedVersion": "4.3.1",
+    "wantedVersion": "4.7.1",
   },
   "react-native-safe-area-context": {
     "dependents": [
       "@react-navigation/stack",
       "@react-navigation/drawer",
     ],
-    "wantedVersion": "~5.7.0",
+    "wantedVersion": "~5.11.1",
   },
   "react-native-screens": {
     "dependents": [
       "@react-navigation/stack",
       "@react-navigation/drawer",
     ],
-    "wantedVersion": "~4.26.0",
+    "wantedVersion": "~4.30.1",
   },
 }
 `;
@@ -136,8 +136,8 @@ exports[`dependencies reports missing peer dependencies 1`] = `
 exports[`dependencies resolves * after enabling 1`] = `
 {
   "expo-constants": {
-    "version": "~56.0.27",
-    "wantedVersion": "~56.0.27",
+    "version": "~58.0.16",
+    "wantedVersion": "~58.0.16",
   },
 }
 `;
@@ -145,8 +145,8 @@ exports[`dependencies resolves * after enabling 1`] = `
 exports[`dependencies resolves * to wanted version 1`] = `
 {
   "expo-constants": {
-    "version": "~56.0.27",
-    "wantedVersion": "~56.0.27",
+    "version": "~58.0.16",
+    "wantedVersion": "~58.0.16",
   },
 }
 `;
@@ -176,7 +176,7 @@ exports[`dependencies resolves multiple dependencies 1`] = `
   },
   "expo-font": {
     "version": "~10.0.4",
-    "wantedVersion": "~56.0.7",
+    "wantedVersion": "~58.0.12",
   },
   "react-native-paper": {
     "handle": "snackager-1/react-native-paper@3.10.1",
@@ -198,7 +198,7 @@ exports[`dependencies succeeds on dependency name with subpath 1`] = `
       "react-native-gesture-handler": "1.6.0",
     },
     "version": "1.6.0",
-    "wantedVersion": "~2.31.1",
+    "wantedVersion": "~3.3.0",
   },
 }
 `;
