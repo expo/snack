@@ -53,34 +53,25 @@ async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
     if (response.ok && response.body) {
       return receiveArtifacts(readFrames(response.body, maxOutputBytes), job.platforms, 'builder');
     }
+    // Cancel the body to release the connection
+    await response.body?.cancel();
+    // Cloud Run answers 429 or 500 when no instance frees up in time, and says so in its log but not
+    // in its response. The supervisor sends neither status. An instance that dies mid-build can also
+    // answer 500, and the deadline that all attempts share bounds the cost of repeating that build.
+    // See https://docs.cloud.google.com/run/docs/troubleshooting#abort-request
+    const retryable = response.status === 429 || response.status === 500;
     const delayMs = retryDelaysMs[attempt];
-    if (!(await noInstanceWasAvailable(response)) || delayMs === undefined) {
+    if (!retryable || delayMs === undefined) {
       throw new Error(
         `The Snackager builder returned HTTP ${response.status}. Check Cloud Run access and logs.`,
       );
     }
     logger.warn(
       { pkg: job.pkg, status: response.status, delayMs },
-      'Retrying after Cloud Run turned away the build request',
+      `Retrying the build request after Cloud Run answered HTTP ${response.status}`,
     );
     await sleep(delayMs, undefined, { signal: init.signal });
   }
-}
-
-// The supervisor sends neither 429 nor 500. Cloud Run can return 500 when an instance runs out
-// of memory mid-build, so only its queue rejection messages make a 500 safe to retry.
-// Read or cancel the body to release the connection. See
-// https://docs.cloud.google.com/run/docs/troubleshooting#abort-request
-async function noInstanceWasAvailable(response: Response): Promise<boolean> {
-  if (response.status === 500) {
-    const message = await response.text();
-    return (
-      message.includes('The request was aborted because there was no available instance') ||
-      message.includes('The request was aborted after waiting too long for an available instance')
-    );
-  }
-  await response.body?.cancel();
-  return response.status === 429;
 }
 
 // Fetch an ID token for the Snackager API's Google service account from the GKE metadata server,

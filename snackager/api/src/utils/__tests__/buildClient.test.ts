@@ -42,17 +42,8 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
   stream.end();
   const request = spyOnFetch()
     .mockResolvedValueOnce(new Response('fixture'))
-    .mockResolvedValueOnce(
-      new Response(
-        'The request was aborted after waiting too long for an available instance. Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#abort-request',
-        { status: 500 },
-      ),
-    )
-    .mockResolvedValueOnce(
-      new Response('The request was aborted because there was no available instance.', {
-        status: 500,
-      }),
-    )
+    .mockResolvedValueOnce(new Response('Server Error', { status: 500 }))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
     .mockResolvedValueOnce(new Response(await buffer(stream)));
   expect(await buildPackage(job)).toEqual([
@@ -157,16 +148,4 @@ it('gives up on a build that Cloud Run turns away after the last retry', async (
   await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 429');
   expect(request).toHaveBeenCalledTimes(6);
   expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000, 4_000, 8_000]);
-});
-
-it.each([
-  'While handling this request, the container instance was found to be using too much memory and was terminated.',
-  'An available instance failed while processing the request.',
-])('propagates other HTTP 500 errors: %s', async (message) => {
-  const request = spyOnFetch()
-    .mockResolvedValueOnce(new Response('fixture'))
-    .mockResolvedValueOnce(new Response(message, { status: 500 }));
-  await expect(buildPackage(job)).rejects.toThrow('The Snackager builder returned HTTP 500');
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(sleep).not.toHaveBeenCalled();
 });
