@@ -92,7 +92,7 @@
   "resolutions": {
     "@react-navigation/drawer": "^7.5.0",
     "@react-navigation/native": "^7.1.8",
-    "react-native-screens": "4.25.0-beta.3"
+    "react-native-screens": "~4.26.0"
   },
   "eslintConfig": {
     "extends": "universe/native",
