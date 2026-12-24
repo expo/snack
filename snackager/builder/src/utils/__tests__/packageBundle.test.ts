@@ -466,6 +466,27 @@ it('installs each missing dependency at the version the package or SDK declares'
   );
 });
 
+it.each([
+  { sdkReactNative: '0.79.6', installed: '^0.76.0' },
+  { sdkReactNative: '0.81.5', installed: '0.81.5' },
+  { sdkReactNative: '0.88.0-rc.1', installed: '0.88.0-rc.1' },
+])(
+  'installs React Native $installed when the SDK uses $sdkReactNative',
+  async ({ sdkReactNative, installed }) => {
+    fixture.write('index.js', 'require("react-native/lib");');
+    installDependencies.mockImplementationOnce(() => {
+      fixture.write('node_modules/react-native/lib.js', '');
+    });
+    await packageBundle(
+      fixture.bundleOptions({
+        externalDependencies: { 'react-native': '^0.76.0' },
+        nativeModules: { 'react-native': sdkReactNative },
+      }),
+    );
+    expect(installDependencies.mock.calls[0][2]).toEqual({ 'react-native': installed });
+  },
+);
+
 it.each(['_private', '@scope'])('fails on the invalid package name in %s', async (request) => {
   fixture.write('index.js', `require(${JSON.stringify(request)});`);
   await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({

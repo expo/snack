@@ -391,8 +391,18 @@ async function bundleWithRetries(
                 (!externals.includes(packageName) && !isExternal(packageName))
               ) {
                 let version = '*';
+                const sdkReactNative = nativeModules?.['react-native'];
                 if (pkg.dependencies?.[packageName]) {
                   version = pkg.dependencies[packageName];
+                } else if (
+                  packageName === 'react-native' &&
+                  sdkReactNative &&
+                  semver.gte(semver.minVersion(sdkReactNative)!, '0.81.0')
+                ) {
+                  // Match the React Native that the app runs. SDK 53 and older are left out because
+                  // `processColor` in their versions does not build for web, and smolpm cannot install
+                  // those of SDK 52 and 53.
+                  version = sdkReactNative;
                 } else if (externalDependencies[packageName]) {
                   version = externalDependencies[packageName]!;
                 } else if (pkg.devDependencies?.[packageName]) {
