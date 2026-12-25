@@ -10,6 +10,8 @@ import {
 import { lt, valid } from 'semver';
 import type { LoaderDefinitionFunction } from 'webpack';
 
+import resolvePackageFile from './resolvePackageFile';
+
 const babelLoader = require('babel-loader');
 
 // Match @expo/metro-config's web and Hermes v0 profiles. Native bundle URLs
@@ -117,10 +119,10 @@ function createPipeline(source: string, isWeb: boolean, version?: string) {
   return defineNativePipeline({ phases });
 }
 
-const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: string }> = function (
-  source,
-  inputMap,
-) {
+const transformLoader: LoaderDefinitionFunction<
+  object,
+  { snackagerPlatform: string; snackagerRoot: string }
+> = function (source, inputMap) {
   if (source.includes('codegenNativeComponent') || source.includes('codegenNativeCommands')) {
     return babelLoader.call(this, source, inputMap);
   }
@@ -131,7 +133,16 @@ const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: str
   const callback = this.async();
   this.resolve(this.context, '@babel/runtime/package.json', (error, filename, data) => {
     const runtime = data?.descriptionFileData as { version?: string } | undefined;
-    const version = !error && filename ? valid(runtime?.version) : null;
+    let version = !error && filename ? valid(runtime?.version) : null;
+    if (version && filename) {
+      // Loader resolution bypasses RestrictFilesPlugin. An ancestor runtime outside
+      // the installation cannot supply helpers to the bundle.
+      try {
+        resolvePackageFile(this.snackagerRoot, filename);
+      } catch {
+        version = null;
+      }
+    }
     // Before 7.19, asyncGeneratorDelegate needs a second argument. Keep
     // the async helpers together so they agree on the generator protocol.
     const inlineAsync = !isWeb && version && lt(version, '7.19.0') && source.includes('async');

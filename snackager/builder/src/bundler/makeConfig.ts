@@ -75,7 +75,7 @@ export default ({
   return {
     context: resolvedPackageRoot,
     // Keep platform selection out of the Babel options so fallbacks share a cache entry.
-    loader: { snackagerPlatform: platform },
+    loader: { snackagerPlatform: platform, snackagerRoot: root },
     mode: 'production',
     entry,
     output: {

@@ -342,6 +342,18 @@ it('lowers private fields and static blocks in initialization order', async () =
   expect(runBundle(files.ios['bundle.js'].toString()).fixture).toBe(42);
 });
 
+it('inlines helpers when the only Babel runtime is above the build root', async () => {
+  installBabelRuntime();
+  fixture.writeManifest({}, 'app/package.json');
+  fixture.write('app/index.js', 'module.exports = /(?<word>abc)/.exec("abc").groups.word;');
+  const files = await bundleFixturePackage({
+    cwd: path.join(fixture.root, 'app'),
+    noxcturnal: true,
+    platforms: ['ios'],
+  });
+  expect(runBundle(files.ios['bundle.js']).fixture).toBe('abc');
+});
+
 it('uses the Babel runtime resolved from each dependency', async () => {
   installBabelRuntime();
   fixture.write('index.js', 'module.exports = require("./nested");');
