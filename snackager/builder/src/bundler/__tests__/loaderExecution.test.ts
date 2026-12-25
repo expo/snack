@@ -146,16 +146,254 @@ it('applies the automatic JSX runtime to a TSX entry with noxcturnal', async () 
   expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
 });
 
-it('lowers async functions with noxcturnal so older Hermes versions can run the bundle', async () => {
-  fixture.write('index.js', 'module.exports = async function load() { await null; return 42; };');
-  installBabelRuntime();
-  const babel = await bundleFixturePackage();
+it.each(['js', 'jsx'])('transforms JSX in .%s files alongside static blocks', async (ext) => {
+  fixture.writeManifest({ main: './entry.' + ext });
+  fixture.write(
+    'entry.' + ext,
+    'class View { static { this.title = "Hello"; } } module.exports = <View title={View.title} />;',
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(
+    runBundle(files.ios['bundle.js'], { 'react/jsx-runtime': require('react/jsx-runtime') })
+      .fixture,
+  ).toMatchObject({ props: { title: 'Hello' } });
+});
+
+it('keeps optional access on imported bindings through webpack', async () => {
+  fixture.write(
+    'index.js',
+    `import { NativeModules } from 'react-native';
+     export const height = NativeModules.NativeUnimoduleProxy?.modulesConstants?.ExponentConstants?.statusBarHeight ?? 0;`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    const code = files[platform]['bundle.js'].toString();
+    expect(runBundle(code, { 'react-native': { NativeModules: {} } }).fixture).toMatchObject({
+      height: 0,
+    });
+  }
+});
+
+it.each([
+  'export const result = { exports: value }.exports;',
+  'export const result = "exports" && value;',
+  'const module = { exports: value }; export const result = module.exports;',
+  'export const result = ((exports) => exports.default)({ default: value });',
+])('keeps the import condition for ordinary ESM containing %s', async (source) => {
+  fixture.write('index.js', `import { value } from "dep"; ${source}`);
+  fixture.write(
+    'node_modules/dep/package.json',
+    JSON.stringify({
+      name: 'dep',
+      exports: { import: './esm.js', require: './cjs.js' },
+    }),
+  );
+  fixture.write('node_modules/dep/esm.js', 'export const value = "esm";');
+  fixture.write('node_modules/dep/cjs.js', 'exports.value = "cjs";');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture.result).toBe('esm');
+  }
+});
+
+it('keeps an import-only dependency bound to a local named exports', async () => {
+  fixture.write('index.js', 'import exports from "dep"; export default exports.default;');
+  fixture.write(
+    'node_modules/dep/package.json',
+    JSON.stringify({ name: 'dep', exports: { import: './esm.js' } }),
+  );
+  fixture.write('node_modules/dep/esm.js', 'export default { default: 42 };');
   const files = await bundleFixturePackage({ noxcturnal: true });
-  // Babel also lowers async functions, so check that noxcturnal transformed the module
-  expect(files.web['bundle.js'].equals(babel.web['bundle.js'])).toBe(false);
-  const code = files.web['bundle.js'].toString();
-  expect(code).not.toMatch(/\basync\b/);
-  expect(await runBundle(code).fixture()).toBe(42);
+  expect(runBundle(files.web['bundle.js']).fixture.default).toBe(42);
+});
+
+it.each([
+  ['module.exports = value + 1', 42],
+  ['exports.answer = value + 1', { answer: 42 }],
+] as const)('preserves %s alongside a static import', async (assignment, expected) => {
+  installBabelRuntime();
+  fixture.write('other.js', 'export default 41;');
+  fixture.write('index.js', `import value from "./other"; ${assignment};`);
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toEqual(expected);
+  }
+});
+
+it('targets legacy Hermes on native and modern browsers on web', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `module.exports = (async function load({ key, ...rest } = {}, ...args) {
+      await null;
+      const match = /(?<word>[a-z]+)/u.exec(key);
+      return { ...rest, word: match.groups.word, count: args.length };
+    })({ key: 'hello', value: 42 }, 1, 2);`,
+  );
+  const files = await bundleFixturePackage({
+    noxcturnal: true,
+    platforms: ['ios', 'android', 'web'],
+  });
+  for (const platform of ['ios', 'android', 'web']) {
+    const code = files[platform]['bundle.js'].toString();
+    if (platform === 'web') {
+      expect(code).toMatch(/\basync\b/);
+    } else {
+      expect(code).not.toMatch(/\basync\b|\(\?<word>|\.\.\./);
+    }
+    expect(await runBundle(code).fixture).toEqual({
+      word: 'hello',
+      value: 42,
+      count: 2,
+    });
+  }
+});
+
+it('preserves default parameter scope and function length through minification', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `const size = 4;
+     function double(value = size) { var size = value * 2; return size; }
+     const triple = (value = size) => { const size = value * 3; return size; };
+     function quadruple(value = size) { let size = value * 4; return size; }
+     const functions = [({ a, ...b }, [c]) => a, async ({ a }) => a, ({ a }, b = 1) => a];
+     module.exports = [double(), triple(), quadruple(), ...functions.map(f => f.length)];`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toEqual([8, 12, 16, 2, 1, 1]);
+  }
+});
+
+it('preserves static initialization and fields named get and set on web', async () => {
+  fixture.write(
+    'index.js',
+    `class Registry { static all = []; static { this.all.push('ready'); } }
+     class Field { get; set; }
+     module.exports = [Registry.all, Object.keys(new Field())];`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true });
+  expect(runBundle(files.web['bundle.js']).fixture).toEqual([['ready'], ['get', 'set']]);
+});
+
+it('uses the JSX runtime named by a pragma in a .js file', async () => {
+  fixture.write('index.js', '/** @jsxImportSource other */ module.exports = <a />;');
+  fixture.write('node_modules/other/jsx-runtime.js', 'exports.jsx = () => "other";');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toBe('other');
+  }
+});
+
+it('reuses the same Babel fallback across noxcturnal platforms', async () => {
+  fixture.write('index.js', 'module.exports = "codegenNativeComponent";');
+  const babelCacheDirectory = path.join(fixture.root, 'babel-cache');
+  for (const platform of ['ios', 'web']) {
+    const { errors, files } = await compile(
+      makeConfig({
+        root: fixture.root,
+        entry: './index.js',
+        platform,
+        noxcturnal: true,
+        babelCacheDirectory,
+        externals: [],
+        output: {
+          path: path.join(fixture.root, platform),
+          filename: 'bundle.js',
+          library: 'fixture',
+        },
+        assets: { path: path.join(fixture.root, platform, 'assets'), publicPath: '/assets' },
+      }),
+    );
+    expect(errors).toEqual([]);
+    expect(runBundle(files['bundle.js']).fixture).toBe('codegenNativeComponent');
+    expect(fs.readdirSync(babelCacheDirectory)).toHaveLength(1);
+  }
+});
+
+it('binds async helpers and preserves enumerable symbols in object rest', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `const key = Symbol();
+     const load = async ({ x, ...rest }) => [x, rest[key]];
+     module.exports = load({ x: 1, [key]: 2 });`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(await runBundle(files.ios['bundle.js'].toString()).fixture).toEqual([1, 2]);
+});
+
+it('lowers private fields and static blocks in initialization order', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `
+    class Counter {
+      static initial = 40;
+      static { this.initial++; }
+      #value = Counter.initial;
+      read() { return #value in this && ++this.#value; }
+    }
+    module.exports = new Counter().read();
+  `,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(runBundle(files.ios['bundle.js'].toString()).fixture).toBe(42);
+});
+
+it('inlines helpers when the only Babel runtime is above the build root', async () => {
+  installBabelRuntime();
+  fixture.writeManifest({}, 'app/package.json');
+  fixture.write('app/index.js', 'module.exports = /(?<word>abc)/.exec("abc").groups.word;');
+  const files = await bundleFixturePackage({
+    cwd: path.join(fixture.root, 'app'),
+    noxcturnal: true,
+    platforms: ['ios'],
+  });
+  expect(runBundle(files.ios['bundle.js']).fixture).toBe('abc');
+});
+
+it('uses the Babel runtime resolved from each dependency', async () => {
+  installBabelRuntime();
+  fixture.write('index.js', 'module.exports = require("./nested");');
+  fixture.write(
+    'nested/node_modules/@babel/runtime/package.json',
+    JSON.stringify({
+      name: '@babel/runtime',
+      version: '7.0.0',
+    }),
+  );
+  fixture.write('nested/index.js', 'module.exports = /(?<word>abc)/.exec("abc").groups.word;');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['android'] });
+  const code = files.android['bundle.js'].toString();
+  expect(code).not.toContain('(?<word>');
+  expect(runBundle(code).fixture).toBe('abc');
+});
+
+it('supports delegated async generators with a pre-7.19 Babel runtime', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'node_modules/@babel/runtime/package.json',
+    JSON.stringify({ name: '@babel/runtime', version: '7.18.9' }),
+  );
+  // The old helper requires a second argument that newer transforms omit.
+  fixture.write(
+    'node_modules/@babel/runtime/helpers/asyncGeneratorDelegate.js',
+    `module.exports = (inner, awaitWrap) => ({
+      [Symbol.iterator]() { return this; },
+      next() { return { value: awaitWrap(inner.next()), done: false }; }
+    });`,
+  );
+  fixture.write(
+    'index.js',
+    'async function* values() { yield* [42]; } module.exports = values().next();',
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios'] });
+  expect(await runBundle(files.ios['bundle.js'].toString()).fixture).toEqual({
+    value: 42,
+    done: false,
+  });
 });
 
 it('bundles a CommonJS helper when noxcturnal leaves an ESM helper import to Babel', async () => {

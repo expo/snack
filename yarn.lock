@@ -1953,12 +1953,10 @@
   resolved "https://registry.yarnpkg.com/@babel/regjsgen/-/regjsgen-0.8.0.tgz#f0ba69b075e1f05fb2825b7fad991e7adbb18310"
   integrity sha512-x/rqGMdzj+fWZvCOYForTghzbtqPDZ5gPwaoNGHdgDfF2QA/XZbCBp4Moo5scrkAMPhB7z26XM/AaHuIJdgauA==
 
-"@babel/runtime@^7.1.2", "@babel/runtime@^7.23.6", "@babel/runtime@^7.3.1", "@babel/runtime@^7.6.2", "@babel/runtime@^7.8.4":
-  version "7.23.9"
-  resolved "https://registry.yarnpkg.com/@babel/runtime/-/runtime-7.23.9.tgz#47791a15e4603bb5f905bc0753801cf21d6345f7"
-  integrity sha512-0CX6F+BI2s9dkUqr08KFrAIZgNFj75rdBU/DjCyYLIaV/quFjkk6T+EJ2LkZHyZTbEV4L5p97mNkUsHl2wLFAw==
-  dependencies:
-    regenerator-runtime "^0.14.0"
+"@babel/runtime@^7.1.2", "@babel/runtime@^7.29.20", "@babel/runtime@^7.3.1", "@babel/runtime@^7.6.2", "@babel/runtime@^7.8.4":
+  version "7.29.20"
+  resolved "https://registry.yarnpkg.com/@babel/runtime/-/runtime-7.29.20.tgz#76c66c3663ede8bdd57081980007a5938f78331c"
+  integrity sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==
 
 "@babel/template@^7.0.0", "@babel/template@^7.12.13":
   version "7.12.13"
@@ -2467,6 +2465,14 @@
   resolved "https://registry.yarnpkg.com/@jridgewell/set-array/-/set-array-1.2.1.tgz#558fb6472ed16a4c850b889530e6b36438c49280"
   integrity sha512-R8gLRTZeyp03ymzP/6Lil/28tGeGEzhx1q2k703KGWRAI1VdvPIXdG70VJc2pAMw3NA6JKL5hhFu1sJX0Mnn/A==
 
+"@jridgewell/source-map@^0.3.3":
+  version "0.3.11"
+  resolved "https://registry.yarnpkg.com/@jridgewell/source-map/-/source-map-0.3.11.tgz#b21835cbd36db656b857c2ad02ebd413cc13a9ba"
+  integrity sha512-ZMp1V8ZFcPG5dIWnQLr3NSI1MiCU7UETdS/A0G8V/XWHvJv3ZsFqutJn1Y5RPmAPX6F3BiE397OqveU/9NCuIA==
+  dependencies:
+    "@jridgewell/gen-mapping" "^0.3.5"
+    "@jridgewell/trace-mapping" "^0.3.25"
+
 "@jridgewell/sourcemap-codec@1.4.14":
   version "1.4.14"
   resolved "https://registry.yarnpkg.com/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.4.14.tgz#add4c98d341472a289190b424efbdb096991bb24"
@@ -2594,45 +2600,45 @@
     "@nodelib/fs.scandir" "2.1.5"
     fastq "^1.6.0"
 
-"@noxcturnal/noxcturnal-darwin-arm64@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-darwin-arm64/-/noxcturnal-darwin-arm64-0.2.2.tgz#17b897b0fd3f7073c25c4c756d4442859db8a80a"
-  integrity sha512-GRR4jnJOYCr/H6GiLCmmAJl/fxmDoMcuQLY0YpWgXwHp9sxIekg1kEF7ilKVjrkuNUcdT1SSkZ0IMaoDIFaKKg==
+"@noxcturnal/noxcturnal-darwin-arm64@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-darwin-arm64/-/noxcturnal-darwin-arm64-0.2.5.tgz#fc22aa9acb359df44316e7c41a5043511b35b8f1"
+  integrity sha512-teywZsgVvHZkhJ8PMO6yeu/ItjnqQhavwQIe2FzQPmoy9YDjEuVxQBfVpFvpNXVlgzbVPBlQkCPiX52a3DKcAQ==
 
-"@noxcturnal/noxcturnal-darwin-x64@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-darwin-x64/-/noxcturnal-darwin-x64-0.2.2.tgz#9852c57606d5f41aec9a314141038c525214064f"
-  integrity sha512-wUNYf4aXvK4NVpAYQd9bZ9MEcH9Zk3Gi0AyHqqhV7BwWETb5vbO7r1abcjiFQBauv4X1neNz4lQ8WeGSMj7jIA==
+"@noxcturnal/noxcturnal-darwin-x64@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-darwin-x64/-/noxcturnal-darwin-x64-0.2.5.tgz#cc7aa8979769dc9d44539af62aeded19fcb7b754"
+  integrity sha512-qIVUSMqj2hh4xpO0w2HErCL9D/AgnD4NBjMSEJoy/+6POKOi0TAfIvbUziN/ZhKHXhEXDFu1aELkZVm4yaKkWw==
 
-"@noxcturnal/noxcturnal-linux-arm64-gnu@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-arm64-gnu/-/noxcturnal-linux-arm64-gnu-0.2.2.tgz#7527fe5bc9a083b7905432bf3bbc298feedfa5a0"
-  integrity sha512-uWJ+pPfpK5YYdVJEUySFomuWcGUHkl3V/l4xbkl4Y9u9MXBNbelzNS5UQQv99G9VxwJFM7kuAhFnVFi/q02Cqg==
+"@noxcturnal/noxcturnal-linux-arm64-gnu@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-arm64-gnu/-/noxcturnal-linux-arm64-gnu-0.2.5.tgz#f44e2f4ebf596027ee22b4262031947257f58f5f"
+  integrity sha512-rPyAEkZPzoCg940McdS5b+bV9u8uYoxOQU3+vh0pVOGMvHfw9Zxo0ZpD1YarvWIfAKsMQWTA16CDq1uo5ZoFwA==
 
-"@noxcturnal/noxcturnal-linux-arm64-musl@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-arm64-musl/-/noxcturnal-linux-arm64-musl-0.2.2.tgz#2220cdb26825a87d91068ba2a614cac679e4cfe2"
-  integrity sha512-AiDjogDaezzsFC86XHTfEa8/m95M91lilhIF7wjoB4KOHirlqnlxuU9JkyOYyaHVqKdVIlYjwSLAilIci7N5Ow==
+"@noxcturnal/noxcturnal-linux-arm64-musl@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-arm64-musl/-/noxcturnal-linux-arm64-musl-0.2.5.tgz#070c8795e6f0c5a6a768097ce4e544ba6b9ad079"
+  integrity sha512-/VfTOQn68GeOM+gNFYpNDc4eCPB0Z5BxX3g7hbrN7OT2C+9VAz6Bz0BX2piP1tI0p1pgmoulpww09cqnxeRSfQ==
 
-"@noxcturnal/noxcturnal-linux-x64-gnu@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-x64-gnu/-/noxcturnal-linux-x64-gnu-0.2.2.tgz#a1749b92ec33ee567c973a326e2204ba7f450fdd"
-  integrity sha512-5SkMRnB0BUzDp0t87nJK05ACbwMmlNf3HyYGOOWAi33GcXOgXd+TNHo9+C+sMoL+Qb+AJHGS+ofwqVMhDaZCFw==
+"@noxcturnal/noxcturnal-linux-x64-gnu@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-x64-gnu/-/noxcturnal-linux-x64-gnu-0.2.5.tgz#1493261b4432082001d882a17395e745253e4f71"
+  integrity sha512-2vRaDxNt5cWoyQ0S7tAkZWBw5+Y/Fd4OF9Cb6r2AJc8S1VeIsvbx64vUwwzM/5QbFbv6lqZmBQZgumtiDFW3qA==
 
-"@noxcturnal/noxcturnal-linux-x64-musl@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-x64-musl/-/noxcturnal-linux-x64-musl-0.2.2.tgz#37ab56e69d99216a6137bb9aff4062c862480ae2"
-  integrity sha512-/+9urX69CIMKA+RqCKVfChckYnqyHx9IUFSRosyW2B7LH/QCO40Ct3oZorFl9MMcE0/HJUZFmUsRojeBeUuBxw==
+"@noxcturnal/noxcturnal-linux-x64-musl@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-linux-x64-musl/-/noxcturnal-linux-x64-musl-0.2.5.tgz#0f5cab1040da2c525bcae3da6ebcba6fe556dff1"
+  integrity sha512-W6o4QtirA/KKxb+007j5Y3PwPAlf2VynYCfiwyD0t4kEy/4J6Al7ulXMEEDmXoN8iOk2/l0XeqwiGXKzDOZY9g==
 
-"@noxcturnal/noxcturnal-win32-arm64-msvc@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-win32-arm64-msvc/-/noxcturnal-win32-arm64-msvc-0.2.2.tgz#d162e6e8fb6b022a91e702feb3937c9e52a3e4d8"
-  integrity sha512-cBg6L0j7vpLqKkuryr8RAKc3jbw6my8DzM9FPja3vaOI2eyZ2vmrXm9fOokGacDwpwNfTDgN8m8tPFo3WnWJeA==
+"@noxcturnal/noxcturnal-win32-arm64-msvc@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-win32-arm64-msvc/-/noxcturnal-win32-arm64-msvc-0.2.5.tgz#6ea7186b0f91d0e4667a4e941ba4a4045c86e1e4"
+  integrity sha512-9PBH1yB7We7S28zcegg2Ty5h5SPmrcLVCfaGIK1nXQDzGXL3dG/jfa1WBzbHYxS4DmwGT2Jj5HjKrzyaWiGVAw==
 
-"@noxcturnal/noxcturnal-win32-x64-msvc@0.2.2":
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-win32-x64-msvc/-/noxcturnal-win32-x64-msvc-0.2.2.tgz#05809f236db97a772bbe8836f44e2ed8a0e6738f"
-  integrity sha512-zqRib9EDbcss5j6x+nQYJ0Uu1cxIjt3q4Qa5obdwIPPh0f9sRvwUD7WR8eT5CUwBc/bIkBoRQHgymkHauc1Udg==
+"@noxcturnal/noxcturnal-win32-x64-msvc@0.2.5":
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/@noxcturnal/noxcturnal-win32-x64-msvc/-/noxcturnal-win32-x64-msvc-0.2.5.tgz#0664e91d70b5ee86be58ecba7e8086882a103d4c"
+  integrity sha512-hCQmFMSzNfw7TfooK96l7z6tiOdhi+TU6is4eV7zfCbD1Vyrt4GiSv3PFYLJMw0Uwfjf2um69X5R76d+sXmnNA==
 
 "@opentelemetry/api@^1.9.1":
   version "1.10.0"
@@ -4440,6 +4446,11 @@ acorn@^8.1.0, acorn@^8.11.0, acorn@^8.8.1:
   version "8.15.0"
   resolved "https://registry.yarnpkg.com/acorn/-/acorn-8.15.0.tgz#a360898bc415edaac46c8241f6383975b930b816"
   integrity sha512-NZyJarBfL7nWwIq+FDL6Zp/yHEhePMNnnJ0y3qfieCrmNvYct8uvtiV41UvlSe6apAfk0fY1FbWx+NwfmpvtTg==
+
+acorn@^8.15.0:
+  version "8.19.2"
+  resolved "https://registry.yarnpkg.com/acorn/-/acorn-8.19.2.tgz#1430fc0ea61aee5d6efad95312ea49670515cd9c"
+  integrity sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==
 
 acorn@^8.2.1:
   version "8.4.1"
@@ -10747,22 +10758,22 @@ notepack.io@~3.0.1:
   resolved "https://registry.yarnpkg.com/notepack.io/-/notepack.io-3.0.1.tgz#2c2c9de1bd4e64a79d34e33c413081302a0d4019"
   integrity sha512-TKC/8zH5pXIAMVQio2TvVDTtPRX+DJPHDqjRbxogtFiByHyzKmy96RA0JtCQJ+WouyyL4A10xomQzgbUT+1jCg==
 
-noxcturnal@0.2.2:
-  version "0.2.2"
-  resolved "https://registry.yarnpkg.com/noxcturnal/-/noxcturnal-0.2.2.tgz#96a6f27fc8e3b329a454cc9d873d5505faad855d"
-  integrity sha512-xuBaq5Xr8frnwzJncYcZSFZvcfMdDVYdnMa3WEkyBa2oCmnzMaP1/km6P5mAgC2LrLsUfURbHEjiudJ67iSUng==
+noxcturnal@0.2.5:
+  version "0.2.5"
+  resolved "https://registry.yarnpkg.com/noxcturnal/-/noxcturnal-0.2.5.tgz#99d293dbee6ff51cec58c952930c8f0d9c77f2c1"
+  integrity sha512-68KA1IJ0Y7z9HZ+fmRfRAx66xbUw6oNycBDH7tRc62n7UO4S2Fr1fsuAAs+JL3lzETkZ2vn4ajYK/u1VwmCWmg==
   dependencies:
     "@babel/code-frame" "^7.20.0"
     "@oxc-project/types" "0.154.0"
   optionalDependencies:
-    "@noxcturnal/noxcturnal-darwin-arm64" "0.2.2"
-    "@noxcturnal/noxcturnal-darwin-x64" "0.2.2"
-    "@noxcturnal/noxcturnal-linux-arm64-gnu" "0.2.2"
-    "@noxcturnal/noxcturnal-linux-arm64-musl" "0.2.2"
-    "@noxcturnal/noxcturnal-linux-x64-gnu" "0.2.2"
-    "@noxcturnal/noxcturnal-linux-x64-musl" "0.2.2"
-    "@noxcturnal/noxcturnal-win32-arm64-msvc" "0.2.2"
-    "@noxcturnal/noxcturnal-win32-x64-msvc" "0.2.2"
+    "@noxcturnal/noxcturnal-darwin-arm64" "0.2.5"
+    "@noxcturnal/noxcturnal-darwin-x64" "0.2.5"
+    "@noxcturnal/noxcturnal-linux-arm64-gnu" "0.2.5"
+    "@noxcturnal/noxcturnal-linux-arm64-musl" "0.2.5"
+    "@noxcturnal/noxcturnal-linux-x64-gnu" "0.2.5"
+    "@noxcturnal/noxcturnal-linux-x64-musl" "0.2.5"
+    "@noxcturnal/noxcturnal-win32-arm64-msvc" "0.2.5"
+    "@noxcturnal/noxcturnal-win32-x64-msvc" "0.2.5"
 
 npm-run-path@^4.0.1:
   version "4.0.1"
@@ -12143,11 +12154,6 @@ regenerate@^1.4.0, regenerate@^1.4.2:
   resolved "https://registry.yarnpkg.com/regenerate/-/regenerate-1.4.2.tgz#b9346d8827e8f5a32f7ba29637d398b69014848a"
   integrity sha512-zrceR/XhGYU/d/opr2EKO7aRHUeiBI8qjtfHqADTwZd6Szfy16la6kqD0MIUs5z5hx6AaKa+PixpPrR289+I0A==
 
-regenerator-runtime@^0.14.0:
-  version "0.14.1"
-  resolved "https://registry.yarnpkg.com/regenerator-runtime/-/regenerator-runtime-0.14.1.tgz#356ade10263f685dda125100cd862c1db895327f"
-  integrity sha512-dYnhHh0nJoMfnkZs6GmmhFknAGRrLznOu5nc9ML+EJxGvrx6H7teuevqVqCuPcPK//3eDrrjQhehXVx9cnkGdw==
-
 regenerator-transform@^0.14.2:
   version "0.14.5"
   resolved "https://registry.yarnpkg.com/regenerator-transform/-/regenerator-transform-0.14.5.tgz#c98da154683671c9c4dcb16ece736517e1b7feb4"
@@ -12890,10 +12896,18 @@ source-map-support@0.5.13:
     buffer-from "^1.0.0"
     source-map "^0.6.0"
 
-source-map-support@^0.5.10, source-map-support@^0.5.12, source-map-support@^0.5.16, source-map-support@^0.5.17, source-map-support@~0.5.12, source-map-support@~0.5.19:
+source-map-support@^0.5.10, source-map-support@^0.5.12, source-map-support@^0.5.16, source-map-support@^0.5.17, source-map-support@~0.5.12:
   version "0.5.19"
   resolved "https://registry.yarnpkg.com/source-map-support/-/source-map-support-0.5.19.tgz#a98b62f86dcaf4f67399648c085291ab9e8fed61"
   integrity sha512-Wonm7zOCIJzBGQdB+thsPar0kYuCIzYvxZwlBa87yi/Mdjv7Tip2cyVbLj5o0cFPN4EVkuTwb3GDDyUx2DGnGw==
+  dependencies:
+    buffer-from "^1.0.0"
+    source-map "^0.6.0"
+
+source-map-support@~0.5.20:
+  version "0.5.21"
+  resolved "https://registry.yarnpkg.com/source-map-support/-/source-map-support-0.5.21.tgz#04fe7c7f9e1ed2d662233c28cb2b35b9f63f6e4f"
+  integrity sha512-uBHU3L3czsIyYXKX88fdrGovxdSCoTGDRZ6SYXtSRxLZUzHg5P/66Ht6uoUlHu9EZod+inXhKo3qQgwXUT/y1w==
   dependencies:
     buffer-from "^1.0.0"
     source-map "^0.6.0"
@@ -12913,7 +12927,7 @@ source-map@^0.6.0, source-map@^0.6.1, source-map@~0.6.1:
   resolved "https://registry.yarnpkg.com/source-map/-/source-map-0.6.1.tgz#74722af32e9614e9c287a8d0bbde48b5e2f1a263"
   integrity sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==
 
-source-map@^0.7.3, source-map@~0.7.2:
+source-map@^0.7.3:
   version "0.7.3"
   resolved "https://registry.yarnpkg.com/source-map/-/source-map-0.7.3.tgz#5302f8169031735226544092e64981f751750383"
   integrity sha512-CkCj6giN3S+n9qrYiBTX5gystlENnRW5jZeNLHpe6aue+SrHcG5VYwujhW9s4dY31mEGsxBDrHR6oI69fTXsaQ==
@@ -13371,13 +13385,14 @@ terser@^4.1.2:
     source-map-support "~0.5.12"
 
 terser@^5.7.0:
-  version "5.7.0"
-  resolved "https://registry.yarnpkg.com/terser/-/terser-5.7.0.tgz#a761eeec206bc87b605ab13029876ead938ae693"
-  integrity sha512-HP5/9hp2UaZt5fYkuhNBR8YyRcT8juw8+uFbAme53iN9hblvKnLUTKkmwJG6ocWpIKf8UK4DoeWG4ty0J6S6/g==
+  version "5.51.4"
+  resolved "https://registry.yarnpkg.com/terser/-/terser-5.51.4.tgz#b3874fdb414054ec2cb54522fef78c6773a0fc85"
+  integrity sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw==
   dependencies:
+    "@jridgewell/source-map" "^0.3.3"
+    acorn "^8.15.0"
     commander "^2.20.0"
-    source-map "~0.7.2"
-    source-map-support "~0.5.19"
+    source-map-support "~0.5.20"
 
 test-exclude@^6.0.0:
   version "6.0.0"

@@ -64,16 +64,18 @@ export default ({
   root = fs.realpathSync(root);
   const resolvedPackageRoot = packageRoot ? fs.realpathSync(packageRoot) : root;
   // These plugins need the original AST before any other transform runs
-  const scriptLoader =
-    noxcturnal && !reanimatedPlugin && !expoRouterPlugin
-      ? require.resolve('./transformLoader')
-      : require.resolve('babel-loader');
+  const useNoxcturnal = noxcturnal && !reanimatedPlugin && !expoRouterPlugin;
+  const scriptLoader = useNoxcturnal
+    ? require.resolve('./transformLoader')
+    : require.resolve('babel-loader');
   const assetLoader = require.resolve('./assetLoader');
   // Let webpack publish the file of a `new URL('./file', import.meta.url)` unchanged
   const notByUrl = { not: ['url'] };
 
   return {
     context: resolvedPackageRoot,
+    // Keep platform selection out of the Babel options so fallbacks share a cache entry.
+    loader: { snackagerPlatform: platform, snackagerRoot: root },
     mode: 'production',
     entry,
     output: {
@@ -119,7 +121,7 @@ export default ({
     module: {
       rules: [
         {
-          test: /\.[cm]?(js|tsx?)$/,
+          test: /\.[cm]?(jsx?|tsx?)$/,
           dependency: notByUrl,
           type: 'javascript/auto',
           parser: {
@@ -128,7 +130,7 @@ export default ({
           },
         },
         {
-          test: /\.[cm]?(js|tsx?)$/,
+          test: /\.[cm]?(jsx?|tsx?)$/,
           dependency: notByUrl,
           use: {
             loader: scriptLoader,

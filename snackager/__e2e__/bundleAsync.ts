@@ -23,7 +23,7 @@ export async function bundleAsync(
   packageSpec: string,
   bundlePlatforms: string[] = DEFAULT_PLATFORMS,
   includeCode?: boolean,
-  nativeModules?: Record<string, string>,
+  options: Pick<Parameters<typeof packageBundle>[0], 'nativeModules' | 'noxcturnal'> = {},
 ): Promise<BundledPackage> {
   const { qualified, id, tag, scope, deep, platforms } = parseRequest(
     `/${packageSpec}?platforms=${bundlePlatforms.join(',')}`,
@@ -45,7 +45,7 @@ export async function bundleAsync(
       deep,
       externalDependencies: dependencies,
       installed,
-      nativeModules,
+      ...options,
     });
   } finally {
     await installed.view.release();

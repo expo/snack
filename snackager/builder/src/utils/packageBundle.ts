@@ -292,6 +292,16 @@ export default (async function packageBundle(
   }
 });
 
+function needsLegacyRuntime(message: string, root: string): boolean {
+  const runtime = path.join(root, 'node_modules/@babel/runtime');
+  const missingHelper =
+    /^Module not found: Error: Package path \.\/helpers\/(?:esm\/)?(?:slicedToArrayLoose|iterableToArrayLimitLoose|AsyncGenerator) is not exported from package (.+?) \(see exports field in /gm;
+  for (const match of message.matchAll(missingHelper)) {
+    if (match[1] === runtime) return true;
+  }
+  return false;
+}
+
 async function bundleWithRetries(
   {
     pkg,
@@ -345,6 +355,19 @@ async function bundleWithRetries(
         // be closer to matching the behavior in a standard RN project.
         const errorMessage = e.message;
         if (errorMessage) {
+          // Babel 7.24.7 removed three helpers used by precompiled packages. Only
+          // retry for the runtime we injected at the install root. extraDeps includes
+          // the requested package and every dependency added on a retry.
+          if (
+            installed &&
+            installed.deps['@babel/runtime'] &&
+            !installed.extraDeps.has('@babel/runtime') &&
+            needsLegacyRuntime(errorMessage, installed.mountRoot)
+          ) {
+            await installDependencies(pkg, installed, { '@babel/runtime': '7.24.6' });
+            continue;
+          }
+
           const regex = /Module not found: Error: Can't resolve '(\S+)'/g;
           let match: RegExpExecArray | null = null;
           const matches: string[] = [];
