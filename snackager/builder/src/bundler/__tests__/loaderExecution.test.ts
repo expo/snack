@@ -174,12 +174,17 @@ it('keeps optional access on imported bindings through webpack', async () => {
   }
 });
 
-it('supports CommonJS exports in modules with authored imports', async () => {
+it.each([
+  ['module.exports = value + 1', 42],
+  ['exports.answer = value + 1', { answer: 42 }],
+] as const)('preserves %s alongside a static import', async (assignment, expected) => {
   installBabelRuntime();
   fixture.write('other.js', 'export default 41;');
-  fixture.write('index.js', 'import value from "./other"; module.exports = value + 1;');
-  const files = await bundleFixturePackage({ noxcturnal: true });
-  expect(runBundle(files.web['bundle.js'].toString()).fixture).toBe(42);
+  fixture.write('index.js', `import value from "./other"; ${assignment};`);
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toEqual(expected);
+  }
 });
 
 it('targets legacy Hermes on native and modern browsers on web', async () => {

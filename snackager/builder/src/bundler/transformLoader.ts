@@ -61,8 +61,9 @@ function createPipeline(isWeb: boolean, version?: string) {
 }
 
 function needsBabel(code: string) {
-  // RewriteImportsPlugin normalizes precompiled Babel helpers. Webpack also
-  // rejects CommonJS assignments in modules with preserved ESM declarations.
+  // RewriteImportsPlugin normalizes precompiled Babel helpers. Even in javascript/auto,
+  // webpack treats static imports as ESM. Assigning module.exports then throws, while
+  // writes to exports.* can silently disappear from the module's exports.
   return (
     code.includes('@babel/runtime/helpers/esm/') ||
     (/\b(?:import|export)\b(?!\()/.test(code) && /\bexports\b/.test(code))
