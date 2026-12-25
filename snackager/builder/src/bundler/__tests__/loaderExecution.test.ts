@@ -228,6 +228,26 @@ it('preserves default parameter scope and function length through minification',
   }
 });
 
+it('preserves static initialization and fields named get and set on web', async () => {
+  fixture.write(
+    'index.js',
+    `class Registry { static all = []; static { this.all.push('ready'); } }
+     class Field { get; set; }
+     module.exports = [Registry.all, Object.keys(new Field())];`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true });
+  expect(runBundle(files.web['bundle.js']).fixture).toEqual([['ready'], ['get', 'set']]);
+});
+
+it('uses the JSX runtime named by a pragma in a .js file', async () => {
+  fixture.write('index.js', '/** @jsxImportSource other */ module.exports = <a />;');
+  fixture.write('node_modules/other/jsx-runtime.js', 'exports.jsx = () => "other";');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toBe('other');
+  }
+});
+
 it('reuses the same Babel fallback across noxcturnal platforms', async () => {
   fixture.write('index.js', 'module.exports = "codegenNativeComponent";');
   const babelCacheDirectory = path.join(fixture.root, 'babel-cache');
