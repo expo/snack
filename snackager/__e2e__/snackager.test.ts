@@ -29,7 +29,7 @@ it('resolves external source-code references', async () => {
   // All regular `react-native-web` imports should be externalized.
   // Take `react-native-web` from SDK 50 because version 0.22 no longer exports its sources.
   const bundle = await bundleAsync('expo-linear-gradient@8.2.1', undefined, undefined, {
-    'react-native-web': '~0.19.6',
+    nativeModules: { 'react-native-web': '~0.19.6' },
   });
   expect(normalizeBundleSize(bundle)).toMatchSnapshot();
 });
