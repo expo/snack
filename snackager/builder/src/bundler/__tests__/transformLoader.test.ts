@@ -18,9 +18,9 @@ it.each([
   const callback = mock();
   const context: Pick<
     LoaderContext,
-    'resourcePath' | 'callback' | 'async' | 'getOptions' | 'resolve'
+    'resourcePath' | 'callback' | 'async' | 'snackagerPlatform' | 'resolve'
   > = {
-    getOptions: mock().mockReturnValue({ caller: { platform: 'ios' } }),
+    snackagerPlatform: 'ios',
     async: () => callback,
     resolve: (_context, _request, done) => done(new Error('No runtime')),
     resourcePath: filename,

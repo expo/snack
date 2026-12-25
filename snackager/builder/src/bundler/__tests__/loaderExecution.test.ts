@@ -211,6 +211,32 @@ it('targets legacy Hermes on native and modern browsers on web', async () => {
   }
 });
 
+it('reuses the same Babel fallback across noxcturnal platforms', async () => {
+  fixture.write('index.js', 'module.exports = "codegenNativeComponent";');
+  const babelCacheDirectory = path.join(fixture.root, 'babel-cache');
+  for (const platform of ['ios', 'web']) {
+    const { errors, files } = await compile(
+      makeConfig({
+        root: fixture.root,
+        entry: './index.js',
+        platform,
+        noxcturnal: true,
+        babelCacheDirectory,
+        externals: [],
+        output: {
+          path: path.join(fixture.root, platform),
+          filename: 'bundle.js',
+          library: 'fixture',
+        },
+        assets: { path: path.join(fixture.root, platform, 'assets'), publicPath: '/assets' },
+      }),
+    );
+    expect(errors).toEqual([]);
+    expect(runBundle(files['bundle.js']).fixture).toBe('codegenNativeComponent');
+    expect(fs.readdirSync(babelCacheDirectory)).toHaveLength(1);
+  }
+});
+
 it('binds async helpers and preserves enumerable symbols in object rest', async () => {
   installBabelRuntime();
   fixture.write(

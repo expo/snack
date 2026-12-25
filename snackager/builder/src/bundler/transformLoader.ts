@@ -66,7 +66,7 @@ function needsBabel(code: string) {
   );
 }
 
-const transformLoader: LoaderDefinitionFunction<{ caller: { platform: string } }> = function (
+const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: string }> = function (
   source,
   inputMap,
 ) {
@@ -74,7 +74,7 @@ const transformLoader: LoaderDefinitionFunction<{ caller: { platform: string } }
     return babelLoader.call(this, source, inputMap);
   }
 
-  const isWeb = this.getOptions().caller.platform === 'web';
+  const isWeb = this.snackagerPlatform === 'web';
   // A package can bring its own runtime. Select helpers against the version
   // webpack will load from this module, including nested dependencies.
   const callback = this.async();

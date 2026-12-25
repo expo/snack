@@ -74,6 +74,8 @@ export default ({
 
   return {
     context: resolvedPackageRoot,
+    // Keep platform selection out of the Babel options so fallbacks share a cache entry.
+    loader: { snackagerPlatform: platform },
     mode: 'production',
     entry,
     output: {
@@ -136,7 +138,6 @@ export default ({
               // Reuse a file's Babel output on later platforms, which transform it the same way
               cacheDirectory: babelCacheDirectory,
               cacheCompression: false,
-              ...(useNoxcturnal ? { caller: { platform } } : {}),
               babelrc: false,
               configFile: false,
               presets: [
