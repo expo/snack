@@ -13,6 +13,9 @@ it.each([
   ['commands.js', 'module.exports = "codegenNativeCommands";'],
   ['helper.js', 'module.exports = require("@babel/runtime/helpers/esm/extends");'],
   ['bailout.mtsx', '/* @flow */ module.exports = 42;'],
+  ['computed.js', 'import value from "dep"; module["exports"] = value;'],
+  ['escaped.js', 'import value from "dep"; module.expor\\u0074s = value;'],
+  ['named.js', 'export const value = 42; Object.assign(exports, { value });'],
   ['flow.js', 'opaque type Token = string; module.exports = 42;'],
 ])('passes %s and its input map to Babel', (filename, source) => {
   const { context } = loaderContext(filename, 'ios');
@@ -38,6 +41,17 @@ it.each([
   const code = callback.mock.calls[0][1];
   expect(code).toBeString();
   expect(code).not.toMatch(syntax);
+});
+
+it.each([
+  'module.exports = import("./other");',
+  'module.exports = "export";',
+  'module.exports = { import: true };',
+])('keeps %s on noxcturnal without static ESM declarations', (source) => {
+  const { context, callback } = loaderContext('index.js', 'ios');
+  transformLoader.call(context, source);
+  expect(babelLoader).not.toHaveBeenCalled();
+  expect(callback).toHaveBeenCalledTimes(1);
 });
 
 function loaderContext(filename: string, platform: string) {

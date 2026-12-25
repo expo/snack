@@ -175,6 +175,39 @@ it('keeps optional access on imported bindings through webpack', async () => {
 });
 
 it.each([
+  'export const result = { exports: value }.exports;',
+  'export const result = "exports" && value;',
+  'const module = { exports: value }; export const result = module.exports;',
+  'export const result = ((exports) => exports.default)({ default: value });',
+])('keeps the import condition for ordinary ESM containing %s', async (source) => {
+  fixture.write('index.js', `import { value } from "dep"; ${source}`);
+  fixture.write(
+    'node_modules/dep/package.json',
+    JSON.stringify({
+      name: 'dep',
+      exports: { import: './esm.js', require: './cjs.js' },
+    }),
+  );
+  fixture.write('node_modules/dep/esm.js', 'export const value = "esm";');
+  fixture.write('node_modules/dep/cjs.js', 'exports.value = "cjs";');
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture.result).toBe('esm');
+  }
+});
+
+it('keeps an import-only dependency bound to a local named exports', async () => {
+  fixture.write('index.js', 'import exports from "dep"; export default exports.default;');
+  fixture.write(
+    'node_modules/dep/package.json',
+    JSON.stringify({ name: 'dep', exports: { import: './esm.js' } }),
+  );
+  fixture.write('node_modules/dep/esm.js', 'export default { default: 42 };');
+  const files = await bundleFixturePackage({ noxcturnal: true });
+  expect(runBundle(files.web['bundle.js']).fixture.default).toBe(42);
+});
+
+it.each([
   ['module.exports = value + 1', 42],
   ['exports.answer = value + 1', { answer: 42 }],
 ] as const)('preserves %s alongside a static import', async (assignment, expected) => {

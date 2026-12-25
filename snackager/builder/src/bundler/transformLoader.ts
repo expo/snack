@@ -1,6 +1,9 @@
 import {
   defineNativePipeline,
+  defineNativePlugin,
+  defineVisitor,
   transform,
+  type PipelinePhase,
   type PreflightPlan,
   type PreflightTransforms,
 } from 'noxcturnal';
@@ -28,7 +31,53 @@ const hermesV0: PreflightTransforms = {
   objectRestSpread: { loose: true, useBuiltIns: true },
 };
 
-function createPipeline(isWeb: boolean, version?: string) {
+// Webpack treats static imports and exports as ESM even in javascript/auto. In those
+// modules, assigning module.exports throws and writes to exports.* can silently disappear.
+// Only bail out for CommonJS globals. Rewriting ordinary ESM imports to require can
+// select a different package export or fail entirely for import-only dependencies.
+const detectMixedModules = defineNativePlugin({
+  name: 'detect-mixed-modules',
+  contract: {
+    syntax: {
+      anyOf: [
+        'ImportDeclaration',
+        'ExportDefaultDeclaration',
+        'ExportAllDeclaration',
+        'ExportNamedDeclaration',
+      ],
+    },
+  },
+  visitors: [
+    defineVisitor(
+      'ReferencedIdentifier',
+      { where: { name: { equals: 'exports' }, global: { equals: true } } },
+      (path) => path.unsupported('commonjs-exports'),
+    ),
+    defineVisitor(
+      {
+        route: 'StaticMemberExpression|ComputedMemberExpression',
+        children: {
+          object: {
+            route: 'Identifier',
+            where: { name: { equals: 'module' }, global: { equals: true } },
+          },
+        },
+      },
+      { fields: ['property'], children: { property: { route: 'Expression' } } },
+      (path) => {
+        // Compact output can print module["exports"] as module[`exports`].
+        if (
+          path.node.property === 'exports' ||
+          path.getChild('property')?.sourceText() === '`exports`'
+        ) {
+          path.unsupported('commonjs-exports');
+        }
+      },
+    ),
+  ],
+});
+
+function createPipeline(source: string, isWeb: boolean, version?: string) {
   const output: PreflightPlan = {
     helpers: version
       ? { mode: 'runtime', moduleName: '@babel/runtime', version }
@@ -57,17 +106,15 @@ function createPipeline(isWeb: boolean, version?: string) {
     },
   } as const;
   const hermes = { name: 'hermes-v0', native: { ...output, transforms: hermesV0 } };
-  return defineNativePipeline({ phases: isWeb ? [syntax] : [syntax, hermes] });
-}
-
-function needsBabel(code: string) {
-  // RewriteImportsPlugin normalizes precompiled Babel helpers. Even in javascript/auto,
-  // webpack treats static imports as ESM. Assigning module.exports then throws, while
-  // writes to exports.* can silently disappear from the module's exports.
-  return (
-    code.includes('@babel/runtime/helpers/esm/') ||
-    (/\b(?:import|export)\b(?!\()/.test(code) && /\bexports\b/.test(code))
-  );
+  const phases: PipelinePhase[] = isWeb ? [syntax] : [syntax, hermes];
+  // Skip the extra phase for ordinary files. Escapes can spell an identifier or property key.
+  if (
+    (source.includes('exports') || /\\[ux]/.test(source)) &&
+    /\b(?:import|export)\b/.test(source)
+  ) {
+    phases.push({ name: 'modules', plugins: [detectMixedModules] });
+  }
+  return defineNativePipeline({ phases });
 }
 
 const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: string }> = function (
@@ -90,7 +137,7 @@ const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: str
     const inlineAsync = !isWeb && version && lt(version, '7.19.0') && source.includes('async');
     let result;
     try {
-      const pipeline = createPipeline(isWeb, version && !inlineAsync ? version : undefined);
+      const pipeline = createPipeline(source, isWeb, version && !inlineAsync ? version : undefined);
       result = transform(source, this.resourcePath, pipeline, {
         // React Native packages routinely publish JSX in .js files.
         parser:
@@ -99,7 +146,8 @@ const transformLoader: LoaderDefinitionFunction<object, { snackagerPlatform: str
     } catch {
       // Let Babel parse unsupported syntax and report errors in the original source
     }
-    if (result?.status === 'complete' && !needsBabel(result.code)) {
+    // RewriteImportsPlugin normalizes precompiled Babel helpers.
+    if (result?.status === 'complete' && !result.code.includes('@babel/runtime/helpers/esm/')) {
       // The map lacks the `version` and `sources` that webpack's type requires. Webpack does not read
       // it, since bundles have no source maps.
       callback(null, result.code, result.map as any);
