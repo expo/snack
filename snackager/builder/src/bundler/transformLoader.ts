@@ -49,7 +49,10 @@ function createPipeline(isWeb: boolean, version?: string) {
         optionalChaining: { loose: false },
         legacyDecorators: true,
         exportNamespaceFrom: true,
-        ...(isWeb ? web : { destructuring: true, parameters: true }),
+        // Even on web, lower defaults before Terser. Through 5.51.4 it can bind a default
+        // to a shadowing variable in the function body instead of the outer variable.
+        parameters: true,
+        ...(isWeb ? web : { destructuring: true }),
       },
     },
   } as const;

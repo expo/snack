@@ -211,6 +211,23 @@ it('targets legacy Hermes on native and modern browsers on web', async () => {
   }
 });
 
+it('preserves default parameter scope and function length through minification', async () => {
+  installBabelRuntime();
+  fixture.write(
+    'index.js',
+    `const size = 4;
+     function double(value = size) { var size = value * 2; return size; }
+     const triple = (value = size) => { const size = value * 3; return size; };
+     function quadruple(value = size) { let size = value * 4; return size; }
+     const functions = [({ a, ...b }, [c]) => a, async ({ a }) => a, ({ a }, b = 1) => a];
+     module.exports = [double(), triple(), quadruple(), ...functions.map(f => f.length)];`,
+  );
+  const files = await bundleFixturePackage({ noxcturnal: true, platforms: ['ios', 'web'] });
+  for (const platform of ['ios', 'web']) {
+    expect(runBundle(files[platform]['bundle.js']).fixture).toEqual([8, 12, 16, 2, 1, 1]);
+  }
+});
+
 it('reuses the same Babel fallback across noxcturnal platforms', async () => {
   fixture.write('index.js', 'module.exports = "codegenNativeComponent";');
   const babelCacheDirectory = path.join(fixture.root, 'babel-cache');
