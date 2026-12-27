@@ -58,12 +58,11 @@ it("builds the matching version with a deadline measured from the request's arri
   expect(fetchBundle).toHaveBeenCalledWith({
     pkg: manifest,
     version: '1.1.0',
+    isLatest: true,
     deep: 'lib',
     platforms: ['ios', 'web'],
     rebuild: false,
     dependencies: { react: '*', '@scope/fixture': '1.1.0' },
-    hash: '@scope~fixture~lib@1.1.0',
-    latestHash: '@scope~fixture~lib@latest',
     versionSnackager: true,
     sdkVersion: '55.0.0',
     answerBy: 1000 + answerWithinMs,

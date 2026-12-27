@@ -103,11 +103,11 @@ async function main(): Promise<void> {
     throw new Error('The registry connection closed before the build finished.');
   }
 
-  const files = await Promise.race([runBuild(job, registry), readReplies()]);
+  const { files, sdkDependent } = await Promise.race([runBuild(job, registry), readReplies()]);
   for (const { platform, path, body } of files) {
     await writeFrame(process.stdout, { type: 'file', platform, path }, body);
   }
-  await writeFrame(process.stdout, { type: 'done' });
+  await writeFrame(process.stdout, { type: 'done', sdkDependent });
 }
 
 // Resolve with the exit code: 0 once the result or the failure is written, 1 if the failure cannot

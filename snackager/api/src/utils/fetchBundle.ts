@@ -10,10 +10,10 @@ import {
   type Build,
   type BuildOutcome,
 } from './buildStatus';
+import { createBundleKeys, type BundleKey } from './bundleKey';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
 import reportError from './reportError';
-import getCachePrefix from '../cache-busting';
 import config from '../config';
 import { isPackageError } from '../../../shared/errors';
 import type { RedisClient } from '../external/redis';
@@ -23,12 +23,11 @@ import { Package } from '../../../shared/types';
 type Options = {
   pkg: Package;
   version: string;
+  isLatest?: boolean;
   deep?: string | null;
   platforms: string[];
   rebuild: boolean;
   dependencies: { [key: string]: string | null };
-  hash: string;
-  latestHash?: string | null;
   versionSnackager: boolean;
   sdkVersion?: string;
   // When to answer `pending` at the latest, in performance.now() milliseconds
@@ -97,66 +96,78 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   const {
     pkg,
     version,
+    isLatest = false,
     deep = null,
     platforms,
     rebuild,
     dependencies, // peerDependencies
-    hash,
-    latestHash = null,
     versionSnackager,
     sdkVersion,
     answerBy,
     redisClient,
   } = options;
   const fullName = `${pkg.name}${deep ? `/${deep}` : ''}`;
-  const cachePrefix = getCachePrefix(fullName);
-  const buildStatusRedisId =
-    `snackager/buildStatus/${cachePrefix}/` +
-    `${fullName}@${version}-${platforms.join(',')}`.replace(/\//g, '~');
+  const { shared, scoped } = createBundleKeys({
+    name: pkg.name,
+    deep,
+    version,
+    isLatest,
+    versionSnackager,
+    sdkVersion,
+  });
+  const statusKey = `snackager/buildStatus/${shared.handle}`;
+  const logMetadata = { pkg, redisId: statusKey };
 
-  const handle = versionSnackager ? `snackager-${cachePrefix}/${hash}` : hash;
-  const latestHandle =
-    versionSnackager && latestHash ? `snackager-${cachePrefix}/${latestHash}` : latestHash;
-  const logMetadata = { pkg, redisId: buildStatusRedisId };
+  const resolveWith = (key: BundleKey): BundleResolved => ({
+    name: fullName,
+    hash: key.hash,
+    handle: key.handle,
+    version: pkg.version,
+    dependencies,
+  });
 
   // Another request is building the package: wait for its build, then look again, so its files or
   // its cached failure answer this request
   async function waitForOtherBuild(): Promise<BundleResponse> {
-    if (
-      performance.now() < answerBy &&
-      (await waitForBuild(redisClient, buildStatusRedisId, answerBy))
-    ) {
+    if (performance.now() < answerBy && (await waitForBuild(redisClient, statusKey, answerBy))) {
       return fetchBundle(options);
     }
     logger.info(logMetadata, 'bundling is still in progress');
     return { name: fullName, version, pending: true };
   }
 
-  if (!rebuild && (await isBuildPending(redisClient, buildStatusRedisId))) {
-    return waitForOtherBuild();
+  if (rebuild) {
+    for (const platform of platforms) {
+      logger.info({ ...logMetadata, platform }, `requested rebuild for platform: ${platform}`);
+    }
+  } else {
+    for (const key of [shared, scoped]) {
+      if (allMarkersConfirmed(platforms, key.handle)) {
+        return resolveWith(key);
+      }
+    }
+    // Check pending before S3 so a build finishing mid-probe is still observed, then serve any
+    // bundle already published in S3 before waiting on a build for another SDK or platform set
+    const pending = await isBuildPending(redisClient, statusKey);
+    const unavailableShared = await findUnavailablePlatforms(platforms, shared.handle, logMetadata);
+    if (!unavailableShared.length) {
+      return resolveWith(shared);
+    }
+    const unavailableScoped = await findUnavailablePlatforms(platforms, scoped.handle, logMetadata);
+    if (!unavailableScoped.length) {
+      return resolveWith(scoped);
+    }
+    if (pending) {
+      return waitForOtherBuild();
+    }
   }
 
-  const unavailable = await findUnavailablePlatforms(platforms, handle, rebuild, logMetadata);
-  if (!unavailable.length) {
-    return {
-      name: fullName,
-      hash,
-      handle,
-      version: pkg.version,
-      dependencies,
-    };
-  }
-
-  logger.info(
-    { ...logMetadata, unavailable },
-    `package is not cached for ${unavailable.join(', ')}`,
-  );
+  logger.info({ ...logMetadata, platforms }, `package is not cached for ${platforms.join(', ')}`);
 
   const build = await startBuild(redisClient, {
-    statusKey: buildStatusRedisId,
-    handle,
-    sdkVersion,
-    unavailable,
+    statusKey,
+    failureHandle: scoped.handle,
+    platforms,
     rebuild,
   });
   if (!build) {
@@ -166,9 +177,8 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   const building = runBuildAsync(options, {
     build,
     fullName,
-    handle,
-    latestHandle,
-    unavailable,
+    shared,
+    scoped,
     logMetadata,
   });
   await waitAtMost(building, Math.max(0, answerBy - performance.now()), (e) =>
@@ -177,21 +187,27 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
   return { name: fullName, version: pkg.version, pending: true };
 }
 
+function markerUrl(handle: string, platform: string): string {
+  return `https://s3-${config.s3.region}.amazonaws.com/${
+    config.s3.bucket
+  }/${encodeURIComponent(handle)}-${platform}/.done`;
+}
+
+function allMarkersConfirmed(platforms: string[], handle: string): boolean {
+  return (
+    !process.env.DEBUG_LOCAL_FILES &&
+    platforms.every((platform) => confirmedMarkers.has(markerUrl(handle, platform)))
+  );
+}
+
 async function findUnavailablePlatforms(
   platforms: string[],
   handle: string,
-  rebuild: boolean,
   logMetadata: object,
 ): Promise<string[]> {
   const unavailable: string[] = [];
   await Promise.all(
     platforms.map(async (platform) => {
-      if (rebuild) {
-        logger.info({ ...logMetadata, platform }, `requested rebuild for platform: ${platform}`);
-        unavailable.push(platform);
-        return;
-      }
-
       if (process.env.DEBUG_LOCAL_FILES) {
         const exists = await Bun.file(
           path.join(config.tmpdir, 'output', `${handle}-${platform}/.done`),
@@ -208,9 +224,7 @@ async function findUnavailablePlatforms(
         return;
       }
 
-      const url = `https://s3-${config.s3.region}.amazonaws.com/${
-        config.s3.bucket
-      }/${encodeURIComponent(handle)}-${platform}/.done`;
+      const url = markerUrl(handle, platform);
       if (confirmedMarkers.has(url)) {
         return;
       }
@@ -231,9 +245,8 @@ async function runBuildAsync(
   context: {
     build: Build;
     fullName: string;
-    handle: string;
-    latestHandle: string | null;
-    unavailable: string[];
+    shared: BundleKey;
+    scoped: BundleKey;
     logMetadata: object;
   },
 ): Promise<void> {
@@ -241,26 +254,31 @@ async function runBuildAsync(
     pkg,
     version,
     deep = null,
+    platforms,
     dependencies,
     sdkVersion,
     versionSnackager,
     redisClient,
   } = options;
-  const { build, fullName, handle, latestHandle, unavailable, logMetadata } = context;
+  const { build, fullName, shared, scoped, logMetadata } = context;
+  const base = `${config.cloudfront.url}/${encodeURIComponent(shared.handle)}`;
+  const scopedBase = `${config.cloudfront.url}/${encodeURIComponent(scoped.handle)}`;
 
   const started = performance.now();
   let failure: Error | undefined;
   try {
-    const files = await buildPackage({
+    const { files, sdkDependent } = await buildPackage({
       pkg,
       deep,
       externalDependencies: dependencies,
-      base: `${config.cloudfront.url}/${encodeURIComponent(handle)}`,
-      platforms: unavailable,
+      base,
+      scopedBase,
+      platforms,
       nativeModules: await nativeModules(sdkVersion),
       versioned: versionSnackager,
     });
-    await publishBundle(files, handle, latestHandle);
+    const target = sdkDependent ? scoped : shared;
+    await publishBundle(files, target.handle, target.latestHandle);
   } catch (e) {
     failure = e instanceof Error ? e : new Error(String(e));
     const isClientError = isPackageError(failure);
@@ -270,8 +288,8 @@ async function runBuildAsync(
       reportError(e, {
         action: 'build',
         package: `${fullName}@${version}`,
-        platforms: unavailable,
-        extra: { handle, redisId: build.statusKey, sdkVersion },
+        platforms,
+        extra: { handle: shared.handle, redisId: build.statusKey, sdkVersion },
       });
     }
   } finally {

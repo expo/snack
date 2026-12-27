@@ -3,15 +3,15 @@ import { expect, it } from 'bun:test';
 import getCachePrefix from '../../cache-busting';
 
 it('returns only global cache prefix for unlisted package', () => {
-  expect(getCachePrefix('some-unlisted-package')).toMatch(/^\d$/); // "1"
+  expect(getCachePrefix('some-unlisted-package')).toMatch(/^\d$/);
 });
 
 it('returns valid cache prefix for listed package', () => {
-  expect(getCachePrefix('react-native-reanimated')).toMatch(/^\d-\d$/); // "1-1"
+  expect(getCachePrefix('react-native-reanimated')).toMatch(/^\d-\d$/);
 });
 
 it('returns valid cache prefix for listed package with wildcard', () => {
-  expect(getCachePrefix('@expo-google-fonts/inter')).toMatch(/^\d-\d$/); // "1-1"
+  expect(getCachePrefix('@expo-google-fonts/inter')).toMatch(/^\d-\d$/);
 });
 
 it.each(['firebase', 'firebase/app', 'firebase/compat/firestore'])(

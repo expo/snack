@@ -13,6 +13,8 @@ export type BuildJob = {
   platforms: string[];
   externalDependencies: Record<string, string | null>;
   base: string;
+  // Asset URL base used if bundling reads SDK-specific native module versions
+  scopedBase?: string;
   nativeModules?: Record<string, string> | null;
   versioned: boolean;
   // Set by runBundler from NOXCTURNAL_PACKAGES; callers leave it out

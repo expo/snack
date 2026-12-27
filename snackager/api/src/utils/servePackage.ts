@@ -41,18 +41,17 @@ export default async function servePackage({
     bypassCache: bypassMetadataCache,
     redisClient,
   });
-  const { pkg, dependencies, hash, latestHash } = resolveDependencies(manifest, isLatest, deep);
+  const { pkg, dependencies } = resolveDependencies(manifest, deep);
 
   try {
     return await fetchBundle({
       pkg,
       version,
+      isLatest,
       deep,
       platforms,
       rebuild,
       dependencies,
-      hash,
-      latestHash,
       versionSnackager,
       sdkVersion,
       answerBy,

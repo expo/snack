@@ -4,12 +4,10 @@ import { spyOnFetch } from '../../../../shared/__tests__/helpers/spyOnFetch';
 import config from '../../config';
 import { nativeModules } from '../nativeModules';
 
+const sampleModules = [{ npmPackage: 'expo-modules-core', versionRange: '~1.5.10' }];
+
 it('reuses all versions from one successful SDK lookup', async () => {
-  const request = spyOnFetch().mockResolvedValueOnce(
-    Response.json({
-      data: [{ npmPackage: 'expo-modules-core', versionRange: '~1.5.10' }],
-    }),
-  );
+  const request = spyOnFetch().mockResolvedValueOnce(Response.json({ data: sampleModules }));
   const result = await nativeModules('49.0.0');
   expect(result).toEqual({ 'expo-modules-core': '~1.5.10' });
   expect(result?.['expo-modules-extra']).toBeUndefined();
@@ -17,16 +15,19 @@ it('reuses all versions from one successful SDK lookup', async () => {
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('distinguishes a failed lookup from an empty SDK and retries the failure', async () => {
-  spyOnFetch()
+it('treats an empty versioned SDK response and failed lookups as unavailable and retries them', async () => {
+  const request = spyOnFetch()
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(Response.json({ data: [] }));
-  expect(await nativeModules('999.999.999')).toBeNull();
-  expect(await nativeModules('999.999.999')).toEqual({});
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: sampleModules }));
+  expect(await nativeModules('199.0.0')).toBeNull();
+  expect(await nativeModules('199.0.0')).toBeNull();
+  expect(await nativeModules('199.0.0')).toEqual({ 'expo-modules-core': '~1.5.10' });
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
-it.each(['49', '49.0.0-beta', '../49.0.0'])(
-  'answers no versions for the SDK version %p without asking for them',
+it.each(['../49.0.0', '49.0.0-beta', '201.0.0'])(
+  'answers no versions for an invalid SDK version %p without asking for them',
   async (sdkVersion) => {
     const request = spyOnFetch();
     expect(await nativeModules(sdkVersion)).toBeNull();
@@ -34,7 +35,7 @@ it.each(['49', '49.0.0-beta', '../49.0.0'])(
   },
 );
 
-it('asks for the unversioned SDK by name', async () => {
+it('asks for the unversioned SDK by name and allows an empty list', async () => {
   const request = spyOnFetch().mockResolvedValue(Response.json({ data: [] }));
   expect(await nativeModules('UNVERSIONED')).toEqual({});
   expect(request.mock.calls[0][0]).toBe(`${config.api.url}/v2/sdks/UNVERSIONED/native-modules`);
@@ -42,17 +43,17 @@ it('asks for the unversioned SDK by name', async () => {
 
 it('answers no versions after an HTTP error and asks again next time', async () => {
   const request = spyOnFetch()
-    .mockResolvedValueOnce(
-      Response.json({ data: [{ npmPackage: 'expo', versionRange: '~998.0.0' }] }, { status: 503 }),
-    )
-    .mockResolvedValueOnce(Response.json({ data: [] }));
-  expect(await nativeModules('998.0.0')).toBeNull();
-  expect(await nativeModules('998.0.0')).toEqual({});
+    .mockResolvedValueOnce(Response.json({ data: sampleModules }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: sampleModules }));
+  expect(await nativeModules('198.0.0')).toBeNull();
+  expect(await nativeModules('198.0.0')).toEqual({ 'expo-modules-core': '~1.5.10' });
   expect(request).toHaveBeenCalledTimes(2);
 });
 
 it('evicts the oldest SDK after caching 64 newer versions', async () => {
-  const request = spyOnFetch().mockImplementation(async () => Response.json({ data: [] }));
+  const request = spyOnFetch().mockImplementation(async () =>
+    Response.json({ data: sampleModules }),
+  );
   const versions = Array.from({ length: 65 }, (_, i) => `${100 + i}.0.0`);
   for (const sdkVersion of versions) {
     await nativeModules(sdkVersion);

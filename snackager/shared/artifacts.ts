@@ -11,6 +11,11 @@ export type Artifact = {
   encoding: 'identity' | 'gzip';
 };
 
+export type BuildArtifacts = {
+  files: Artifact[];
+  sdkDependent: boolean;
+};
+
 const gzipAsync = promisify(gzip);
 
 export async function encodeArtifact(file: Artifact, compress: boolean): Promise<Artifact> {
@@ -28,20 +33,30 @@ export async function receiveArtifacts(
   frames: AsyncIterable<Frame>,
   platforms: string[],
   source: 'bundler' | 'builder',
-): Promise<Artifact[]> {
+): Promise<BuildArtifacts> {
   const files: Artifact[] = [];
   const paths = new Set<string>();
   let transmitted = 0;
   let decoded = 0;
   let complete = false;
+  let sdkDependent = false;
   let failure: Error | undefined;
   for await (const { header, body } of frames) {
     if (complete) {
       throw new Error('Unexpected data after the final build message.');
     }
     if ((header.type === 'done' || header.type === 'error') && !body.length) {
+      if (header.type === 'done' && typeof header.sdkDependent !== 'boolean') {
+        throw new Error(
+          'The builder did not report whether the build depends on the SDK version. Send traffic to a Snackager builder that reports sdkDependent, then retry.',
+        );
+      }
       complete = true;
-      failure = header.type === 'error' ? buildError(header) : undefined;
+      if (header.type === 'done') {
+        sdkDependent = header.sdkDependent as boolean;
+      } else {
+        failure = buildError(header);
+      }
       continue;
     }
     const { platform, path } = header;
@@ -83,7 +98,7 @@ export async function receiveArtifacts(
   if (!complete || platforms.some((platform) => !paths.has(platform + '/bundle.js'))) {
     throw new Error('Incomplete build response. No artifacts were published.');
   }
-  return files;
+  return { files, sdkDependent };
 }
 
 function isSafePath(path: string): boolean {

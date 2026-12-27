@@ -2,14 +2,14 @@ import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { receiveArtifacts, type Artifact } from '../../../shared/artifacts';
+import { receiveArtifacts, type BuildArtifacts } from '../../../shared/artifacts';
 import logger from '../../../shared/logger';
 import { type BuildJob, maxOutputBytes, readFrames } from '../../../shared/protocol';
 
 // Send a build at most three times: each repeat adds load while the builder is short of instances
 const retryDelaysMs = [1_000, 2_000];
 
-export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
+export async function buildPackage(job: BuildJob): Promise<BuildArtifacts> {
   const url = process.env.BUILDER_URL;
   if (url) {
     return remoteBuild(url, job);
@@ -22,14 +22,14 @@ export async function buildPackage(job: BuildJob): Promise<Artifact[]> {
 
   // A static import would load webpack at startup even when every build runs remotely
   const { runBuild } = (await import(localBuilderModule)) as {
-    runBuild: (job: BuildJob) => Promise<Artifact[]>;
+    runBuild: (job: BuildJob) => Promise<BuildArtifacts>;
   };
   return runBuild(job);
 }
 
 const localBuilderModule = path.resolve(import.meta.dirname, '../../../builder/src/runBuild.ts');
 
-async function remoteBuild(url: string, job: BuildJob): Promise<Artifact[]> {
+async function remoteBuild(url: string, job: BuildJob): Promise<BuildArtifacts> {
   const origin = new URL(url);
   if (
     origin.protocol !== 'https:' ||

@@ -10,7 +10,7 @@ import {
 
 import { startProgram } from './program';
 import { UnbundleablePackageError } from '../../../shared/errors';
-import type { Artifact } from '../../../shared/artifacts';
+import type { BuildArtifacts } from '../../../shared/artifacts';
 import {
   maxOutputBytes,
   readFrames,
@@ -20,7 +20,7 @@ import {
 } from '../../../shared/protocol';
 import type { BuildJob } from '../runBuild';
 
-const runBuild = mock<(job: BuildJob, registry: Registry) => Promise<Artifact[]>>();
+const runBuild = mock<(job: BuildJob, registry: Registry) => Promise<BuildArtifacts>>();
 mock.module('../runBuild', () => ({ runBuild }));
 const { run }: typeof import('../bundler') = require('../bundler');
 
@@ -42,7 +42,7 @@ const pkg = {
   dist: { tarball: 'https://registry.npmjs.org/fixture/-/fixture-1.0.0.tgz' },
 };
 const resolved: Pkg = { ...pkg, optional: new Set(pkg.optional) };
-const done = { header: { type: 'done' }, body: Buffer.alloc(0) };
+const done = { header: { type: 'done', sdkDependent: false }, body: Buffer.alloc(0) };
 
 const stdio = {
   stdin: Object.getOwnPropertyDescriptor(process, 'stdin')!,
@@ -83,10 +83,18 @@ it('builds the job with the packages and tarballs the supervisor sends, then wri
     stdoutKept = console.log === console.error && console.info === console.error;
     lookup = await registry.pkg('fixture', '^1.0.0');
     const tarball = await new Response(await registry.tarball(lookup)).arrayBuffer();
-    return [
-      { platform: 'ios', path: 'bundle.js', body: Buffer.from(tarball), encoding: 'identity' },
-      { platform: 'ios', path: 'assets/icon.png', body: Buffer.from('icon'), encoding: 'identity' },
-    ];
+    return {
+      files: [
+        { platform: 'ios', path: 'bundle.js', body: Buffer.from(tarball), encoding: 'identity' },
+        {
+          platform: 'ios',
+          path: 'assets/icon.png',
+          body: Buffer.from('icon'),
+          encoding: 'identity',
+        },
+      ],
+      sdkDependent: true,
+    };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
@@ -112,7 +120,7 @@ it('builds the job with the packages and tarballs the supervisor sends, then wri
         header: { type: 'file', platform: 'ios', path: 'assets/icon.png' },
         body: Buffer.from('icon'),
       },
-      done,
+      { header: { type: 'done', sdkDependent: true }, body: Buffer.alloc(0) },
     ],
   });
   expect(runBuild).toHaveBeenCalledWith(job, expect.anything());
@@ -130,7 +138,7 @@ it('asks once per range and keeps one package object per version', async () => {
     ]);
     const exact = await registry.pkg('fixture', '1.0.0');
     shared = first === again && first === exact;
-    return [];
+    return { files: [], sdkDependent: false };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
@@ -148,7 +156,7 @@ it('rejects names that smolpm rejects without asking the supervisor', async () =
     outcomes = await Promise.allSettled(
       ['', 'x'.repeat(215), 'x'.repeat(214)].map((name) => registry.pkg(name, '*')),
     );
-    return [];
+    return { files: [], sdkDependent: false };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
@@ -168,7 +176,7 @@ it('passes a failed lookup to the build and asks again for the same range', asyn
   runBuild.mockImplementation(async (_job, registry) => {
     failure = await registry.pkg('fixture', '1.0.0').catch((e) => e);
     retry = await registry.pkg('fixture', '1.0.0');
-    return [];
+    return { files: [], sdkDependent: false };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
@@ -198,9 +206,12 @@ it('drops replies to a download that the build cancelled', async () => {
     await reader.cancel();
     // Wait for a reply that the supervisor sends after the late ones
     await registry.pkg('fixture', '1.0.0');
-    return [
-      { platform: 'ios', path: 'bundle.js', body: Buffer.from(value!), encoding: 'identity' },
-    ];
+    return {
+      files: [
+        { platform: 'ios', path: 'bundle.js', body: Buffer.from(value!), encoding: 'identity' },
+      ],
+      sdkDependent: false,
+    };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
@@ -222,7 +233,7 @@ it('drops replies to a download that the build cancelled', async () => {
 it('fails the build when stdin closes while a lookup is in flight', async () => {
   runBuild.mockImplementation(async (_job, registry) => {
     await registry.pkg('fixture', '1.0.0');
-    return [];
+    return { files: [], sdkDependent: false };
   });
   const bundler = start();
   await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));

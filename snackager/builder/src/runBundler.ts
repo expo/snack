@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
 
-import { receiveArtifacts, type Artifact } from '../../shared/artifacts';
+import { receiveArtifacts, type BuildArtifacts } from '../../shared/artifacts';
 import { maxJobBytes, maxOutputBytes, MiB, readFrames, writeFrame } from '../../shared/protocol';
 import { serveRegistry } from './registry';
 import type { BuildJob } from './runBuild';
@@ -25,7 +25,7 @@ const noxcturnalPackages = new Set(process.env.NOXCTURNAL_PACKAGES?.split(','));
 // Leave time for cleanup before the API's 300-second idle timeout
 const buildLimitSeconds = 280;
 
-export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Artifact[]> {
+export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<BuildArtifacts> {
   const deadline = AbortSignal.timeout(buildLimitSeconds * 1000);
   try {
     return await runSandbox(job, AbortSignal.any([signal, deadline]));
@@ -40,7 +40,7 @@ export async function runBundler(job: BuildJob, signal: AbortSignal): Promise<Ar
   }
 }
 
-async function runSandbox(job: BuildJob, signal: AbortSignal): Promise<Artifact[]> {
+async function runSandbox(job: BuildJob, signal: AbortSignal): Promise<BuildArtifacts> {
   // Ignore the job's value, so only the supervisor's NOXCTURNAL_PACKAGES chooses the transformer
   const noxcturnal = job.versioned && noxcturnalPackages.has(job.pkg.name);
   const input = Buffer.from(JSON.stringify({ ...job, noxcturnal }));
@@ -106,7 +106,7 @@ async function runSandbox(job: BuildJob, signal: AbortSignal): Promise<Artifact[
   try {
     await writeFrame(child.stdin, { type: 'job' }, input);
     const frames = readFrames(child.stdout, maxOutputBytes);
-    const files = await receiveArtifacts(
+    const result = await receiveArtifacts(
       serveRegistry(frames, child.stdin, cancelled),
       job.platforms,
       'bundler',
@@ -116,7 +116,7 @@ async function runSandbox(job: BuildJob, signal: AbortSignal): Promise<Artifact[
     if (code !== 0) {
       throw new Error(`Build process stopped unexpectedly (exit ${code}).`);
     }
-    return files;
+    return result;
   } catch (e) {
     const running = child.exitCode === null && child.signalCode === null;
     controller.abort(e);

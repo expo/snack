@@ -23,14 +23,13 @@ export type Build = {
 
 type BuildRequest = {
   statusKey: string;
-  handle: string;
-  sdkVersion?: string;
-  unavailable: string[];
+  failureHandle: string;
+  platforms: string[];
   rebuild: boolean;
 };
 
-// Keep the existing pending key across deployments. Other replicas may still be building the same
-// bundle while a new version rolls out. Ignore legacy entries without an expiry.
+// Keep pending keys across deployments. Other replicas may still be building the same bundle while
+// a new version rolls out. Ignore legacy entries without an expiry.
 export async function isBuildPending(client: RedisClient, statusKey: string): Promise<boolean> {
   try {
     return (await client.send('EVAL', [IS_BUILD_PENDING, 1, statusKey])) === 1;
@@ -63,12 +62,12 @@ export async function startBuild(
   client: RedisClient,
   request: BuildRequest,
 ): Promise<Build | null> {
-  const { statusKey, handle, sdkVersion, unavailable, rebuild } = request;
+  const { statusKey, failureHandle, platforms, rebuild } = request;
   const appVersion = process.env.APP_VERSION;
-  // The S3 checks complete in arbitrary order, and different SDKs can resolve different dependencies
+  // Sort platforms so callers asking for the same set in any order share one failure entry;
+  // failureHandle already encodes package, subpath, cache prefix, and SDK version
   const failureKey =
-    'snackager/buildFailure/' +
-    JSON.stringify([appVersion, handle, sdkVersion, [...unavailable].sort()]);
+    'snackager/buildFailure/' + JSON.stringify([appVersion, failureHandle, [...platforms].sort()]);
   const owner = randomUUID();
   const result = (await client.send('EVAL', [
     START_BUILD,
@@ -154,8 +153,7 @@ function cachedError(name: string, message: string): Error {
 }
 
 const IS_BUILD_PENDING = `
-  local status = KEYS[1]
-  return redis.call('TTL', status) >= 0 and redis.call('HGET', status, 'type') == 'pending' and 1 or 0
+  return redis.call('TTL', KEYS[1]) >= 0 and redis.call('HGET', KEYS[1], 'type') == 'pending' and 1 or 0
 `;
 
 const START_BUILD = `

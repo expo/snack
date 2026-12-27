@@ -14,7 +14,10 @@ import logger from '../../../../shared/logger';
 
 const installDependencies = mock();
 mock.module('../installDependencies', () => ({ default: installDependencies }));
-const { default: packageBundle }: typeof import('../packageBundle') = require('../packageBundle');
+const {
+  default: packageBundle,
+  packageBundleWithScope,
+}: typeof import('../packageBundle') = require('../packageBundle');
 
 let fixture: FixturePackage;
 
@@ -440,7 +443,7 @@ it('installs each missing dependency at the version the package or SDK declares'
       fixture.write(`node_modules/${request}.js`, `module.exports = "installed ${request}";`);
     }
   });
-  const files = await packageBundle(
+  const { files, sdkDependent } = await packageBundleWithScope(
     fixture.bundleOptions({
       pkg: {
         name: 'fixture',
@@ -452,6 +455,7 @@ it('installs each missing dependency at the version the package or SDK declares'
       nativeModules: { '@scope/from-sdk': '4.0.0', 'from-dev-dependencies': '9.0.0' },
     }),
   );
+  expect(sdkDependent).toBe(true);
   expect(installDependencies).toHaveBeenCalledTimes(1);
   expect(installDependencies.mock.calls[0][2]).toEqual({
     'from-dependencies': '^1.0.0',
@@ -471,21 +475,156 @@ it.each([
   { sdkReactNative: '0.81.5', installed: '0.81.5' },
   { sdkReactNative: '0.88.0-rc.1', installed: '0.88.0-rc.1' },
 ])(
-  'installs React Native $installed when the SDK uses $sdkReactNative',
+  'installs React Native $installed when the SDK uses $sdkReactNative and switches asset URLs to scopedBase',
   async ({ sdkReactNative, installed }) => {
-    fixture.write('index.js', 'require("react-native/lib");');
+    fixture.write(
+      'index.js',
+      'require("react-native/lib"); module.exports = require("./logo.png");',
+    );
+    fixture.write('logo.png', 'logo');
     installDependencies.mockImplementationOnce(() => {
       fixture.write('node_modules/react-native/lib.js', '');
     });
-    await packageBundle(
+    const { files, sdkDependent } = await packageBundleWithScope(
       fixture.bundleOptions({
+        scopedBase: 'https://cdn.example/fixture-sdk',
         externalDependencies: { 'react-native': '^0.76.0' },
         nativeModules: { 'react-native': sdkReactNative },
       }),
     );
     expect(installDependencies.mock.calls[0][2]).toEqual({ 'react-native': installed });
+    expect(sdkDependent).toBe(true);
+    const AssetRegistry = { registerAsset: (asset: object) => asset };
+    const asset = runBundle(files.web['bundle.js'], { AssetRegistry }).fixture;
+    expect(asset.httpServerLocation).toMatch(/^https:\/\/cdn\.example\/fixture-sdk-web\/assets\//);
   },
 );
+
+it('reports whether bundling depended on SDK native modules and fails retryably if nativeModules is null for react-native', async () => {
+  fixture.write('index.js', 'module.exports = require("./logo.png");');
+  fixture.write('logo.png', 'logo');
+  const pure = await packageBundleWithScope(
+    fixture.bundleOptions({ scopedBase: 'https://cdn.example/fixture-sdk' }),
+  );
+  expect(pure.sdkDependent).toBe(false);
+  const AssetRegistry = { registerAsset: (asset: object) => asset };
+  expect(
+    runBundle(pure.files.web['bundle.js'], { AssetRegistry }).fixture.httpServerLocation,
+  ).toMatch(/^https:\/\/cdn\.example\/fixture-web\/assets\//);
+
+  // Missing dependency listed in externalDependencies or devDependencies stays shared
+  fixture.write(
+    'index.js',
+    'module.exports = [require("from-peer/lib"), require("from-dev/lib")];',
+  );
+  installDependencies.mockImplementationOnce(() => {
+    fixture.write('node_modules/from-peer/lib.js', 'module.exports = 1;');
+    fixture.write('node_modules/from-dev/lib.js', 'module.exports = 2;');
+  });
+  const peerAndDev = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: { name: 'fixture', version: '1.0.0', devDependencies: { 'from-dev': '2.0.0' } },
+      scopedBase: 'https://cdn.example/fixture-sdk',
+      externalDependencies: { 'from-peer': '1.0.0' },
+    }),
+  );
+  expect(peerAndDev.sdkDependent).toBe(false);
+
+  // Missing react-native subpath fails retryably when nativeModules lookup failed, even with a peer range
+  fixture.write('index.js', 'require("react-native/lib");');
+  await expect(
+    packageBundleWithScope(
+      fixture.bundleOptions({
+        externalDependencies: { 'react-native': '^0.76.0' },
+        nativeModules: null,
+      }),
+    ),
+  ).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'The SDK version lookup failed. Retry the build.',
+    retryable: true,
+  });
+
+  // Missing react-native subpath pinned in pkg.dependencies stays shared
+  installDependencies.mockImplementationOnce(() => {
+    fixture.write('node_modules/react-native/lib.js', '');
+  });
+  const directDep = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: { name: 'fixture', version: '1.0.0', dependencies: { 'react-native': '0.88.2' } },
+      nativeModules: null,
+    }),
+  );
+  expect(directDep.sdkDependent).toBe(false);
+
+  // Missing react-native subpath with no peer/SDK falls back to devDependencies and is still sdkDependent
+  fixture.write('index.js', 'require("react-native/dev-lib");');
+  installDependencies.mockImplementationOnce(() => {
+    fixture.write('node_modules/react-native/dev-lib.js', '');
+  });
+  const devDep = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: { name: 'fixture', version: '1.0.0', devDependencies: { 'react-native': '0.79.0' } },
+      nativeModules: undefined,
+    }),
+  );
+  expect(devDep.sdkDependent).toBe(true);
+});
+
+it('keeps failed SDK lookups out of the web fallback, keeps missing web installs on the fallback, and scopes react-native web fallbacks', async () => {
+  fixture.write('index.js', 'module.exports = require("./view");');
+  fixture.write('view.js', 'module.exports = 1;');
+  fixture.write(
+    'view.web.js',
+    'require("react-native/Libraries/Foo"); module.exports = require("widget/dist/index.web.js");',
+  );
+
+  // Failed SDK lookup on a .web. import must fail retryably instead of publishing an empty web bundle
+  await expect(
+    packageBundleWithScope(
+      fixture.bundleOptions({
+        pkg: { name: 'fixture', version: '1.0.0', devDependencies: { widget: '1.0.0' } },
+        externalDependencies: { 'react-native': '^0.76.0' },
+        platforms: ['ios', 'android', 'web'],
+        nativeModules: null,
+      }),
+    ),
+  ).rejects.toMatchObject({
+    name: 'UnbundleablePackageError',
+    message: 'The SDK version lookup failed. Retry the build.',
+    retryable: true,
+  });
+
+  // An uninstallable web-only dependency still drops web so native platforms build, scoped to the SDK
+  installDependencies.mockRejectedValueOnce(new Error('Package not found: widget'));
+  const missingWebDep = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: { name: 'fixture', version: '1.0.0', devDependencies: { widget: '1.0.0' } },
+      externalDependencies: { 'react-native': '^0.76.0' },
+      platforms: ['ios', 'android', 'web'],
+      nativeModules: { 'react-native': '0.88.2' },
+    }),
+  );
+  expect(missingWebDep.sdkDependent).toBe(true);
+  expect(missingWebDep.files.web['bundle.js'].length).toBe(0);
+  expect(runBundle(missingWebDep.files.ios['bundle.js']).fixture).toBe(1);
+
+  // Permanent non-semver devDep failure for react-native on .web. drops web, but keeps sdkDependent true
+  const scopedFallback = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: {
+        name: 'fixture',
+        version: '1.0.0',
+        devDependencies: { 'react-native': 'github:owner/rn', widget: '1.0.0' },
+      },
+      platforms: ['ios', 'android', 'web'],
+      nativeModules: { 'react-native': '0.79.6' },
+    }),
+  );
+  expect(scopedFallback.sdkDependent).toBe(true);
+  expect(scopedFallback.files.web['bundle.js'].length).toBe(0);
+  expect(runBundle(scopedFallback.files.ios['bundle.js']).fixture).toBe(1);
+});
 
 it.each(['_private', '@scope'])('fails on the invalid package name in %s', async (request) => {
   fixture.write('index.js', `require(${JSON.stringify(request)});`);

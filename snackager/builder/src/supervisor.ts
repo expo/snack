@@ -38,11 +38,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 
   response.setHeader('Content-Type', 'application/octet-stream');
   try {
-    const files = await runBundler(job, controller.signal);
+    const { files, sdkDependent } = await runBundler(job, controller.signal);
     for (const { platform, path, encoding, body } of files) {
       await writeFrame(response, { type: 'file', platform, path, encoding }, body);
     }
-    await writeFrame(response, { type: 'done' });
+    await writeFrame(response, { type: 'done', sdkDependent });
   } catch (e) {
     if (!response.destroyed) {
       await writeFrame(response, describeFailure(e));
@@ -56,10 +56,11 @@ function validJob(job: BuildJob): boolean {
     validatePackageName(job.pkg.name).validForOldPackages &&
     valid(job.pkg.version) !== null &&
     typeof job.base === 'string' &&
+    (job.scopedBase === undefined || typeof job.scopedBase === 'string') &&
     (job.deep == null ||
       (typeof job.deep === 'string' &&
         !job.deep.includes('\\') &&
-        !job.deep.split('/').includes('..'))) &&
+        !job.deep.split('/').some((part) => !part || part === '.' || part === '..'))) &&
     Array.isArray(job.platforms) &&
     job.platforms.length > 0 &&
     job.platforms.length <= 3 &&

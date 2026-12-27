@@ -155,6 +155,20 @@ it.each([
     status: 400,
     debugLocalFiles: false,
   },
+  {
+    answer: 'an encoded query delimiter in the path',
+    url: '/bundle/fixture/lib%3Fplatforms=ios@1.0.0',
+    result: undefined,
+    status: 400,
+    debugLocalFiles: false,
+  },
+  {
+    answer: 'an unsupported sdkVersion',
+    url: '/bundle/fixture@1.0.0?sdkVersion=201.0.0',
+    result: undefined,
+    status: 400,
+    debugLocalFiles: false,
+  },
 ])('leaves the answer to $answer uncacheable', async ({ url, result, status, debugLocalFiles }) => {
   if (debugLocalFiles) {
     process.env.DEBUG_LOCAL_FILES = '1';

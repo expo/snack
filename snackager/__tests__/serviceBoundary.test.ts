@@ -118,6 +118,7 @@ it('streams artifacts and typed errors over HTTP between API buildClient and bui
     platforms: ['ios', 'web'],
     externalDependencies: { react: '*' },
     base: 'https://cdn.example/fixture@1.0.0',
+    scopedBase: 'https://cdn.example/fixture-sdk@1.0.0',
     versioned: true,
   };
   const body = gzipSync('console.log("ok")');
@@ -126,8 +127,8 @@ it('streams artifacts and typed errors over HTTP between API buildClient and bui
     { platform: 'web', path: 'bundle.js', encoding: 'gzip', body },
   ];
 
-  runBundler.mockResolvedValueOnce(expected);
-  expect(await buildPackage(job)).toEqual(expected);
+  runBundler.mockResolvedValueOnce({ files: expected, sdkDependent: true });
+  expect(await buildPackage(job)).toEqual({ files: expected, sdkDependent: true });
   expect(runBundler).toHaveBeenCalledWith(job, expect.any(AbortSignal));
 
   runBundler.mockRejectedValueOnce(

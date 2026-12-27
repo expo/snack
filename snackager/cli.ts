@@ -44,9 +44,9 @@ export async function main(): Promise<void> {
   fs.mkdirSync(workdir, { recursive: true });
 
   const meta = await fetchMetadata(qualified, { scope, id });
-  const { version, isLatest } = findVersion(qualified, meta, tag);
+  const { version } = findVersion(qualified, meta, tag);
   const manifest = await fetchManifest(qualified, version, { scope, id });
-  const { pkg, dependencies } = resolveDependencies(manifest, isLatest, deep);
+  const { pkg, dependencies } = resolveDependencies(manifest, deep);
 
   const installed = await installPackage(pkg);
 
