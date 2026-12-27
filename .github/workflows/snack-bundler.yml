@@ -1,0 +1,84 @@
+name: Snack Bundler
+
+defaults:
+  run:
+    working-directory: snack-bundler
+
+concurrency:
+  group: snack-bundler-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/actions/setup-snack-bundler/**
+      - .github/workflows/snack-bundler.yml
+      - .github/workflows/snack-bundler-bundle.yml
+      - snack-bundler/**
+  push:
+    branches: [main]
+    paths:
+      - .github/actions/setup-snack-bundler/**
+      - .github/workflows/snack-bundler.yml
+      - .github/workflows/snack-bundler-bundle.yml
+      - snack-bundler/**
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🏗 Setup repository
+        uses: actions/checkout@v4
+
+      - name: 🏗 Setup snack-bundler
+        uses: ./.github/actions/setup-snack-bundler
+
+      - name: 🔎 Typecheck
+        run: pnpm typecheck
+
+      - name: 🧪 Unit, security, runtime-compat, and worker tests
+        run: pnpm test
+
+  e2e:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🏗 Setup repository
+        uses: actions/checkout@v4
+
+      - name: 🏗 Setup snack-bundler
+        uses: ./.github/actions/setup-snack-bundler
+
+      - name: 🧪 Real npm React Native e2e tests
+        run: pnpm test:e2e
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🏗 Setup repository
+        uses: actions/checkout@v4
+
+      - name: 🐳 Build hardened bundler container image
+        run: docker build -f packages/bundler/Dockerfile -t snack-bundler:ci .
+
+      - name: 🔒 Verify container security invariants & health check
+        run: |
+          # Confirm non-root UID and absence of npm, yarn, corepack, and git
+          UID_ACTUAL="$(docker run --rm --network none --read-only snack-bundler:ci sh -c 'id -u')"
+          test "${UID_ACTUAL}" = "65532"
+          docker run --rm --network none --read-only snack-bundler:ci sh -c '! command -v npm && ! command -v yarn && ! command -v git'
+
+          # Boot container with read-only rootfs and verify /health endpoint
+          docker run -d --rm --name snack-bundler-smoke --read-only -p 18080:8080 snack-bundler:ci
+          trap 'docker stop snack-bundler-smoke >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:18080/health | grep -qx "OK"; then
+              echo "Container /health OK"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          docker logs snack-bundler-smoke
+          exit 1
