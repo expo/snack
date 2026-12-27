@@ -23,8 +23,8 @@ export type DependencyResolverCallback = (
   error?: SnackError,
 ) => any;
 
-function getKey(name: string, version: string) {
-  return version ? `${name}@${version}` : name;
+function getKey(name: string, version: string, sdkVersion: SDKVersion): string {
+  return JSON.stringify([name, version, sdkVersion]);
 }
 
 export default class DependencyResolver {
@@ -43,14 +43,23 @@ export default class DependencyResolver {
     this.callback = options.callback;
   }
 
-  add(name: string, version: string, sdkVersion: SDKVersion) {
-    const key = getKey(name, version);
-    this.status[key] = this.status[key] || this.resolve(key, name, version, sdkVersion);
+  add(name: string, version: string, sdkVersion: SDKVersion): Promise<any> {
+    const key = getKey(name, version, sdkVersion);
+    if (!this.status[key]) {
+      const promise = this.resolve(
+        key,
+        name,
+        version,
+        sdkVersion,
+        () => this.status[key] === promise,
+      );
+      this.status[key] = promise;
+    }
     return this.status[key];
   }
 
-  remove(name: string, version: string, _sdkVersion: string) {
-    delete this.status[getKey(name, version)];
+  remove(name: string, version: string, sdkVersion: SDKVersion): void {
+    delete this.status[getKey(name, version, sdkVersion)];
   }
 
   async waitForCompletion() {
@@ -66,26 +75,31 @@ export default class DependencyResolver {
     name: string,
     version: string,
     sdkVersion: SDKVersion,
+    isActive: () => boolean,
   ): Promise<any> {
+    const spec = version ? `${name}@${version}` : name;
     const versionSnackager = sdkVersion >= '37.0.0' ? 'version_snackager=true&' : '';
-    const url = `${this.snackagerURL}/bundle/${key}?${versionSnackager}sdkVersion=${sdkVersion}&platforms=ios,android,web`;
-    this.logger?.module('Resolving dependency', key, '...');
+    const url = `${this.snackagerURL}/bundle/${spec}?${versionSnackager}sdkVersion=${sdkVersion}&platforms=ios,android,web`;
+    this.logger?.module('Resolving dependency', spec, '...');
     try {
       for (let i = 0; i < 30; i++) {
         const res = await fetch(url);
-        if (!this.status[key]) {
+        if (!isActive()) {
           return;
         }
         if (res.status === 200) {
           const data: any = await res.json();
+          if (!isActive()) {
+            return;
+          }
           if (data.pending) {
-            this.logger?.module('Dependency is still being bundled', key, 'trying again shortly');
+            this.logger?.module('Dependency is still being bundled', spec, 'trying again shortly');
             await new Promise((resolve) => setTimeout(resolve, 5000));
-            if (!this.status[key]) {
+            if (!isActive()) {
               return;
             }
           } else {
-            this.logger?.module('Resolved dependency', key, data);
+            this.logger?.module('Resolved dependency', spec, data);
             delete this.status[key];
             try {
               this.callback(
@@ -108,14 +122,11 @@ export default class DependencyResolver {
       }
     } catch (e: any) {
       const error = createError({
-        message: `Failed to resolve dependency '${key}' (${e.message})`,
-        fileName: key,
+        message: `Failed to resolve dependency '${spec}' (${e.message})`,
+        fileName: spec,
       });
       this.logger?.error(error);
-      // TypeScript thinks we need to await this promise, but we are actually checking if there is a promise or not. TS2801
-      // ESLint doesn't like when we cast to a boolean inside of an if statement. no-extra-boolean-cast
-      const promiseExists = !!this.status[key];
-      if (promiseExists) {
+      if (isActive()) {
         delete this.status[key];
         this.callback(
           {
