@@ -21,6 +21,9 @@ export class WantedDependencyVersions {
   private readonly callback: WantedDependencyVersionsCallback;
   private readonly logger?: Logger;
   private sdkVersion?: SDKVersion;
+  // Incremented on each fetch or reset so superseded requests are ignored
+  private requestId = 0;
+  private readonly cache = new Map<SDKVersion, SnackDependencyVersions>();
   private promise: Promise<any>;
   private apiUrl: string;
 
@@ -34,8 +37,24 @@ export class WantedDependencyVersions {
   setSDKVersion(sdkVersion: SDKVersion) {
     if (this.sdkVersion !== sdkVersion) {
       this.sdkVersion = sdkVersion;
-      this.promise = this.fetchModules(sdkVersion);
+      const cached = this.cache.get(sdkVersion);
+      if (cached) {
+        const requestId = ++this.requestId;
+        this.promise = Promise.resolve().then(() => {
+          if (this.requestId === requestId) {
+            this.callback(sdkVersion, cached);
+          }
+        });
+      } else {
+        this.promise = this.fetchModules(sdkVersion);
+      }
     }
+  }
+
+  reset(): void {
+    this.sdkVersion = undefined;
+    this.requestId++;
+    this.promise = Promise.resolve();
   }
 
   waitForCompletion() {
@@ -48,9 +67,7 @@ export class WantedDependencyVersions {
    * @see https://github.com/expo/expo/blob/0f1b5f0cd1caa86db3c01a001b14def93062a07e/packages/%40expo/cli/src/start/doctor/dependencies/getVersionedPackages.ts#L34
    */
   private async fetchModules(sdkVersion: SDKVersion): Promise<void> {
-    if (this.sdkVersion !== sdkVersion) {
-      return;
-    }
+    const requestId = ++this.requestId;
 
     try {
       this.logger?.module('fetching versioned modules for SDK', sdkVersion, '...');
@@ -66,15 +83,16 @@ export class WantedDependencyVersions {
         ...remoteVersions,
         ...bundledVersions,
       };
+      if (remoteVersions) {
+        this.cache.set(sdkVersion, versions);
+      }
 
-      // Note(cedric): SDK could have changed during fetching
-      if (this.sdkVersion === sdkVersion) {
+      if (this.requestId === requestId) {
         this.logger?.module('fetched versioned modules for SDK', sdkVersion, versions);
         this.callback(sdkVersion, versions);
       }
     } catch (error: any) {
-      // Note(cedric): SDK could have changed during fetching
-      if (this.sdkVersion === sdkVersion) {
+      if (this.requestId === requestId) {
         this.logger?.error(error);
         this.callback(sdkVersion, undefined, error);
       }

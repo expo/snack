@@ -8,6 +8,7 @@
 
 ### 🐛 Bug fixes
 
+- Changing the SDK version now resolves dependencies again for the new SDK, instead of keeping the previous SDK's handles and errors.
 - Fixed a missing dependency reported for the subpaths of Google Fonts packages, such as `@expo-google-fonts/inter/400Regular`.
 
 ## 7.1.0

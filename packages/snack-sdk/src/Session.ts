@@ -110,6 +110,11 @@ export default class Snack {
   private readonly DevSession: DevSession;
   private readonly useCookieAuth: boolean;
   private wantedDependencyVersions: WantedDependencyVersions;
+  // Cache resolved handles per (name, version, sdkVersion) so switching SDKs back does not re-fetch
+  private readonly resolvedDependencies = new Map<
+    string,
+    Pick<SnackDependency, 'handle' | 'peerDependencies'>
+  >();
   private codeChangesDelay: number;
   private codeChangesTimer: any;
   private readonly reloadTimeout: number;
@@ -123,6 +128,12 @@ export default class Snack {
     const channel = createChannel(options.channel);
     const sdkVersion = validateSDKVersion(options.sdkVersion ?? defaultConfig.sdkVersion);
     const dependencies = options.dependencies ? { ...options.dependencies } : {};
+    for (const name in dependencies) {
+      const dep = dependencies[name];
+      if (dep.handle) {
+        this.rememberResolvedDependency(name, dep.version, sdkVersion, dep);
+      }
+    }
     this.options = options;
     this.apiURL = options.apiURL ?? defaultConfig.apiURL;
     this.snackpubURL = options.snackpubURL ?? defaultConfig.snackpubURL;
@@ -227,18 +238,27 @@ export default class Snack {
    */
   setSDKVersion(sdkVersion: SDKVersion) {
     validateSDKVersion(sdkVersion);
-    return this.setState((state) =>
-      state.sdkVersion !== sdkVersion
-        ? {
-            sdkVersion,
-            missingDependencies: getMissingDependencies(
-              state.dependencies,
-              sdkVersion,
-              state.wantedDependencyVersions,
-            ),
-          }
-        : null,
-    );
+    return this.setState((state) => {
+      if (state.sdkVersion === sdkVersion) {
+        return null;
+      }
+      // Clear what was resolved for the previous SDK, reusing any handle already resolved for this SDK
+      const dependencies = mapValues(
+        state.dependencies,
+        ({ handle, error, peerDependencies, ...dependency }, name) => {
+          const cached = !isModulePreloaded(name, sdkVersion)
+            ? this.getResolvedDependency(name, dependency.version, sdkVersion)
+            : undefined;
+          return cached ? { ...dependency, ...cached } : dependency;
+        },
+      );
+      return {
+        sdkVersion,
+        dependencies,
+        wantedDependencyVersions: undefined,
+        missingDependencies: getMissingDependencies(dependencies, sdkVersion),
+      };
+    });
   }
 
   /**
@@ -523,11 +543,32 @@ export default class Snack {
    * Waits for any pending operations such as running dependencies resolutions
    * before returning the state.
    */
-  async getStateAsync() {
-    await this.wantedDependencyVersions.waitForCompletion();
-    await this.dependencyResolver.waitForCompletion();
-    await this.fileUploader.waitForCompletion();
-    return this.getState();
+  async getStateAsync(): Promise<SnackState> {
+    const initialBackoffMs = 25;
+    const maxBackoffMs = 1_000;
+    const maxTotalBackoffMs = 10_000;
+    let state: SnackState;
+    let passes = 0;
+    let backoffMs = 0;
+    let totalBackoffMs = 0;
+    do {
+      if (passes >= 2) {
+        backoffMs = backoffMs ? Math.min(backoffMs * 2, maxBackoffMs) : initialBackoffMs;
+        if (totalBackoffMs + backoffMs > maxTotalBackoffMs) {
+          throw new Error(
+            'Timed out waiting for Snack state to stabilize because state kept changing. Stop concurrent updates before calling getStateAsync(), or read the current snapshot with getState().',
+          );
+        }
+        totalBackoffMs += backoffMs;
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+      }
+      state = this.state;
+      await this.wantedDependencyVersions.waitForCompletion();
+      await this.dependencyResolver.waitForCompletion();
+      await this.fileUploader.waitForCompletion();
+      passes++;
+    } while (state !== this.state);
+    return state;
   }
 
   /**
@@ -759,10 +800,10 @@ export default class Snack {
     ) {
       for (const name in state.dependencies) {
         const dep = state.dependencies[name];
-        const wantedVersion =
-          state.wantedDependencyVersions?.[name] ??
-          state.wantedDependencyVersions?.[getPackageName(name)] ??
-          undefined;
+        const wantedVersion = state.wantedDependencyVersions
+          ? state.wantedDependencyVersions[name] ??
+            state.wantedDependencyVersions[getPackageName(name)]
+          : prevState.dependencies[name]?.wantedVersion;
         if (dep.wantedVersion !== wantedVersion) {
           state.dependencies =
             state.dependencies === prevState.dependencies
@@ -778,8 +819,21 @@ export default class Snack {
             version,
             wantedVersion,
           };
-          if (dep.handle && dep.version !== version) {
+          if (dep.version !== version) {
             delete state.dependencies[name].handle;
+            delete state.dependencies[name].error;
+            delete state.dependencies[name].peerDependencies;
+            const cached = !isModulePreloaded(name, state.sdkVersion)
+              ? this.getResolvedDependency(name, version, state.sdkVersion)
+              : undefined;
+            if (cached) {
+              Object.assign(state.dependencies[name], cached);
+              state.missingDependencies = getMissingDependencies(
+                state.dependencies,
+                state.sdkVersion,
+                state.wantedDependencyVersions,
+              );
+            }
           }
         }
       }
@@ -801,7 +855,10 @@ export default class Snack {
     }
   }
 
-  private updateWantedDependencyVersions(state: SnackState, _prevState: SnackState) {
+  private updateWantedDependencyVersions(state: SnackState, prevState: SnackState) {
+    if (state.sdkVersion !== prevState.sdkVersion) {
+      this.wantedDependencyVersions.reset();
+    }
     if (!state.disabled && Object.keys(state.dependencies).length) {
       this.wantedDependencyVersions.setSDKVersion(state.sdkVersion);
     }
@@ -839,8 +896,7 @@ export default class Snack {
           !dependencies[name] ||
           dependencies[name].version !== prevDependencies[name].version ||
           state.disabled ||
-          (isModulePreloaded(name, state.sdkVersion) &&
-            !isModulePreloaded(name, prevState.sdkVersion))
+          state.sdkVersion !== prevState.sdkVersion
         ) {
           this.dependencyResolver.remove(
             name,
@@ -861,15 +917,18 @@ export default class Snack {
     ) {
       for (const name in dependencies) {
         const dependency = dependencies[name];
+        const prevDependency = prevDependencies[name];
         if (
           !dependency.handle &&
           !dependency.error &&
           !isModulePreloaded(name, state.sdkVersion) &&
-          !(dependency.version === '*' && !state.wantedDependencyVersions) &&
-          (prevDependencies[name]?.version !== dependency.version ||
-            (dependency.version === '*' && !prevState.wantedDependencyVersions) ||
-            prevDependencies[name]?.handle ||
-            prevDependencies[name]?.error ||
+          !this.awaitsWantedVersion(dependency, state.wantedDependencyVersions) &&
+          (prevDependency?.version !== dependency.version ||
+            (prevDependency &&
+              this.awaitsWantedVersion(prevDependency, prevState.wantedDependencyVersions)) ||
+            prevDependency?.handle ||
+            prevDependency?.error ||
+            state.sdkVersion !== prevState.sdkVersion ||
             prevState.disabled)
         ) {
           this.dependencyResolver.add(name, dependency.version, state.sdkVersion);
@@ -878,7 +937,25 @@ export default class Snack {
     }
   }
 
+  // Wait for the new SDK's versions when they can replace this dependency's version
+  private awaitsWantedVersion(
+    dependency: SnackDependency,
+    wantedDependencyVersions?: SnackState['wantedDependencyVersions'],
+  ): boolean {
+    return (
+      !wantedDependencyVersions &&
+      (dependency.version === '*' ||
+        (!!dependency.wantedVersion && dependency.version === dependency.wantedVersion))
+    );
+  }
+
   private onDependencyResolved: DependencyResolverCallback = (request, result, error) => {
+    if (result?.handle) {
+      this.rememberResolvedDependency(request.name, request.version, request.sdkVersion, {
+        handle: result.handle,
+        peerDependencies: result.dependencies,
+      });
+    }
     // When a dependency is resolved, store its handle and peer-dependencies
     // in the state. This state should be persisted by the client so that the next
     // time it doesn't need to be resolved again.
@@ -1330,6 +1407,26 @@ export default class Snack {
     } catch {
       this.logger?.error('Failed to parse received error message', message);
     }
+  }
+
+  private rememberResolvedDependency(
+    name: string,
+    version: string,
+    sdkVersion: SDKVersion,
+    resolved: Pick<SnackDependency, 'handle' | 'peerDependencies'>,
+  ): void {
+    this.resolvedDependencies.set(JSON.stringify([name, version, sdkVersion]), {
+      handle: resolved.handle,
+      ...(resolved.peerDependencies ? { peerDependencies: resolved.peerDependencies } : {}),
+    });
+  }
+
+  private getResolvedDependency(
+    name: string,
+    version: string,
+    sdkVersion: SDKVersion,
+  ): Pick<SnackDependency, 'handle' | 'peerDependencies'> | undefined {
+    return this.resolvedDependencies.get(JSON.stringify([name, version, sdkVersion]));
   }
 
   private onStatusReportMessageReceived(connectedClientId: string, message: ProtocolStatusMessage) {

@@ -215,7 +215,11 @@ exports[`dependencies updates preloaded module version when changing SDK version
 exports[`dependencies updates preloaded module version when changing SDK version 2`] = `
 {
   "expo-av": {
-    "error": [Error: Failed to resolve dependency 'expo-av@*' (Package 'expo-av@*' not found in the registry)],
+    "handle": "snackager-1/expo-av@13.10.5",
+    "peerDependencies": {
+      "react": "*",
+      "react-native": "*",
+    },
     "version": "~13.10.5",
     "wantedVersion": "~13.10.5",
   },
