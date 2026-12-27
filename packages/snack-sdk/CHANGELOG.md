@@ -2,14 +2,13 @@
 
 ## Unpublished
 
-### 🎉 New features
-
-- Add preliminary support for Expo SDK 56 (preview.7)
+## 7.4.1 - 2026-12-27
 
 ### 🐛 Bug fixes
 
-- Changing the SDK version now resolves dependencies again for the new SDK, instead of keeping the previous SDK's handles and errors.
-- Fixed a missing dependency reported for the subpaths of Google Fonts packages, such as `@expo-google-fonts/inter/400Regular`.
+- When you switch Expo SDK versions, Snack clears stale dependency errors and resolves dependencies for the selected SDK.
+- `getStateAsync()` now waits for dependencies to resolve even if you switch SDKs during the call. It can reject with a timeout error if the state keeps changing.
+- Snack no longer reports a Google Fonts package as missing just because you use a subpath such as `@expo-google-fonts/inter/400Regular`.
 
 ## 7.1.0
 
