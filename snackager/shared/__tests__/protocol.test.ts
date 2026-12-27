@@ -24,12 +24,15 @@ const body = gzipSync('bundle');
 it('decodes arbitrary chunk boundaries and preserves the exact gzip bytes', async () => {
   const output = new PassThrough();
   await writeFrame(output, header, body);
-  await writeFrame(output, { type: 'done' });
+  await writeFrame(output, { type: 'done', sdkDependent: false });
   output.end();
   const bytes = await buffer(output);
   const chunks = Readable.from([...bytes].map((byte) => Buffer.from([byte])));
-  const files = await receiveArtifacts(readFrames(chunks, maxOutputBytes), ['ios'], 'builder');
-  expect(files).toEqual([{ platform: 'ios', path: 'bundle.js', encoding: 'gzip', body }]);
+  const result = await receiveArtifacts(readFrames(chunks, maxOutputBytes), ['ios'], 'builder');
+  expect(result).toEqual({
+    files: [{ platform: 'ios', path: 'bundle.js', encoding: 'gzip', body }],
+    sdkDependent: false,
+  });
   const truncated = readFrames(Readable.from([bytes.subarray(0, -1)]), maxOutputBytes);
   await expect(receiveArtifacts(truncated, ['ios'], 'builder')).rejects.toThrow(/inside a message/);
 });

@@ -38,16 +38,17 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
     { type: 'file', platform: 'ios', path: 'bundle.js', encoding: 'gzip' },
     body,
   );
-  await writeFrame(stream, { type: 'done' });
+  await writeFrame(stream, { type: 'done', sdkDependent: true });
   stream.end();
   const request = spyOnFetch()
     .mockResolvedValueOnce(new Response('fixture'))
     .mockResolvedValueOnce(new Response('Server Error', { status: 500 }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
     .mockResolvedValueOnce(new Response(await buffer(stream)));
-  expect(await buildPackage(job)).toEqual([
-    { platform: 'ios', path: 'bundle.js', encoding: 'gzip', body },
-  ]);
+  expect(await buildPackage(job)).toEqual({
+    files: [{ platform: 'ios', path: 'bundle.js', encoding: 'gzip', body }],
+    sdkDependent: true,
+  });
   expect(request).toHaveBeenNthCalledWith(
     1,
     'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=' +
@@ -76,7 +77,7 @@ it('retries Cloud Run refusals with the same job and deadline', async () => {
 
 it('builds in this process without a Snackager builder URL', async () => {
   delete process.env.BUILDER_URL;
-  runBuild.mockResolvedValue([]);
+  runBuild.mockResolvedValue({ files: [], sdkDependent: false });
   const request = spyOn(global, 'fetch');
   await buildPackage(job);
   expect(runBuild).toHaveBeenCalledWith(job);

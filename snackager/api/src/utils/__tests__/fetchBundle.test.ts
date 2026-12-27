@@ -5,7 +5,6 @@ import path from 'node:path';
 import process from 'node:process';
 
 import { spyOnFetch } from '../../../../shared/__tests__/helpers/spyOnFetch';
-import getCachePrefix from '../../cache-busting';
 import config from '../../config';
 import {
   PackageTooLargeError,
@@ -15,6 +14,7 @@ import {
 import logger from '../../../../shared/logger';
 import type { RedisClient } from '../../external/redis';
 import * as buildStatus from '../buildStatus';
+import { createBundleKeys } from '../bundleKey';
 
 const buildPackage = mock();
 const publishBundle = mock();
@@ -34,8 +34,8 @@ let recorded = 1;
 let records: unknown[][] = [];
 let checks = 0;
 
-// The pending script takes 1 key. The first 2-key script claims the build, and the second records
-// its result and takes 3 ms.
+// IS_BUILD_PENDING takes one key; START_BUILD claims the build; FINISH_BUILD records its result
+// and takes 3 ms.
 const client = {
   async send(_command: string, args: unknown[]): Promise<unknown> {
     if (args[1] === 1) {
@@ -67,14 +67,18 @@ beforeEach(() => {
 
 const name = 'fixture';
 const version = '1.0.0';
+const defaultKeys = createBundleKeys({ name, version, versionSnackager: false });
 
-function build(failure?: Error): () => Promise<never[]> {
+function build(
+  failure?: Error,
+  sdkDependent = false,
+): () => Promise<{ files: never[]; sdkDependent: boolean }> {
   return async () => {
     clock += 100;
     if (failure) {
       throw failure;
     }
-    return [];
+    return { files: [], sdkDependent };
   };
 }
 
@@ -172,7 +176,7 @@ describe('the log line that ends a build', () => {
       action: 'build',
       package: 'fixture@1.0.0',
       platforms: ['ios'],
-      extra: expect.objectContaining({ handle: 'fixture@1.0.0' }),
+      extra: expect.objectContaining({ handle: defaultKeys.shared.handle }),
     });
   });
 
@@ -219,7 +223,6 @@ function options(): Parameters<typeof fetchBundle>[0] {
     platforms: ['ios'],
     rebuild: false,
     dependencies: {},
-    hash: `${name}@${version}`,
     versionSnackager: false,
     answerBy: clock + 50_000,
     redisClient: client as unknown as RedisClient,
@@ -269,7 +272,7 @@ describe('the S3 check for a built package', () => {
     expect(await fetchBundle(options())).toMatchObject({
       name,
       version,
-      handle: `${name}@${version}`,
+      handle: defaultKeys.shared.handle,
     });
     // A GET, which leaves the connection open, with a 3-second limit on each attempt
     expect(fetch.mock.calls.map(([, init]) => init)).toEqual([
@@ -310,36 +313,51 @@ describe('the S3 check for a built package', () => {
     },
   );
 
-  it('asks S3 only once for a marker it has found', async () => {
+  it('asks S3 only once for a marker it has found, and serves subsequent hits without Redis', async () => {
     fetch.mockImplementation(answer(200));
     const answers = [await fetchBundle(options()), await fetchBundle(options())];
 
     expect(answers).toEqual([expect.objectContaining({ name }), expect.objectContaining({ name })]);
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(checks).toBe(1);
     expect(buildPackage).not.toHaveBeenCalled();
+
+    // A wider platform list reuses the already-confirmed ios marker and probes S3 only for android
+    expect(await fetchBundle({ ...options(), platforms: ['ios', 'android'] })).toMatchObject({
+      name,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain('-android/.done');
   });
 
   it('asks S3 again for a marker it has not found', async () => {
-    fetch.mockImplementationOnce(answer(403)).mockImplementationOnce(answer(200));
-    buildPackage.mockImplementation(async () => []);
+    fetch
+      .mockImplementationOnce(answer(403))
+      .mockImplementationOnce(answer(403))
+      .mockImplementationOnce(answer(200));
+    buildPackage.mockImplementation(async () => ({ files: [], sdkDependent: false }));
     publishBundle.mockImplementation(async () => {});
     resetRedis();
     await fetchBundle(options());
     resetRedis();
 
     expect(await fetchBundle(options())).toMatchObject({ name });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it('treats a 403 as a platform that is not built yet, reading the body to free the connection', async () => {
-    const missing = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
-    fetch.mockImplementation(async () => missing);
-    buildPackage.mockImplementation(async () => []);
+    const missingShared = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
+    const missingScoped = new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
+    fetch
+      .mockImplementationOnce(async () => missingShared)
+      .mockImplementationOnce(async () => missingScoped);
+    buildPackage.mockImplementation(async () => ({ files: [], sdkDependent: false }));
     publishBundle.mockImplementation(async () => {});
 
     expect(await fetchBundle(options())).toEqual({ name, version, pending: true });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(missing.bodyUsed).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(missingShared.bodyUsed).toBe(true);
+    expect(missingScoped.bodyUsed).toBe(true);
     expect(buildPackage).toHaveBeenCalledTimes(1);
   });
 
@@ -355,7 +373,6 @@ describe('the S3 check for a built package', () => {
 describe('the build a request starts', () => {
   let fetch: ReturnType<typeof spyOnFetch>;
   const pendingAnswer = { name, version, pending: true as const };
-  const prefix = `snackager-${getCachePrefix('fixture/lib')}`;
 
   beforeEach(() => {
     clock = 1000;
@@ -369,48 +386,204 @@ describe('the build a request starts', () => {
   });
 
   // A request for the `lib` subpath of the package, with versioned handles
-  function subpathOptions(): Parameters<typeof fetchBundle>[0] {
+  function subpathOptions(
+    overrides: Partial<Parameters<typeof fetchBundle>[0]> = {},
+  ): Parameters<typeof fetchBundle>[0] {
     return {
       ...options(),
+      isLatest: true,
       deep: 'lib',
       dependencies: { react: '*', [name]: version },
-      hash: `${name}~lib@${version}`,
-      latestHash: `${name}~lib@latest`,
       versionSnackager: true,
+      ...overrides,
     };
   }
 
-  it('serves a subpath of a versioned package under its versioned handle, with the package as a peer dependency', async () => {
+  it('serves a subpath of a versioned package under its versioned shared handle, with the package as a peer dependency', async () => {
+    const { shared } = createBundleKeys({
+      name,
+      deep: 'lib',
+      version,
+      isLatest: true,
+      versionSnackager: true,
+    });
     fetch.mockImplementation(async () => new Response(null, { status: 200 }));
 
     expect(await fetchBundle(subpathOptions())).toEqual({
       name: 'fixture/lib',
-      hash: 'fixture~lib@1.0.0',
-      handle: `${prefix}/fixture~lib@1.0.0`,
+      hash: shared.hash,
+      handle: shared.handle,
       version,
       dependencies: { react: '*', fixture: '1.0.0' },
     });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      `https://s3-${config.s3.region}.amazonaws.com/${config.s3.bucket}/${prefix}%2Ffixture~lib%401.0.0-ios/.done`,
+      `https://s3-${config.s3.region}.amazonaws.com/${config.s3.bucket}/${encodeURIComponent(shared.handle)}-ios/.done`,
     ]);
   });
 
-  it('builds a subpath of a versioned package and points its latest handle at the build', async () => {
+  it('builds a subpath of a versioned package into shared and points its latest handle at the build', async () => {
+    const { shared, scoped } = createBundleKeys({
+      name,
+      deep: 'lib',
+      version,
+      isLatest: true,
+      versionSnackager: true,
+    });
     expect(await fetchBundle(subpathOptions())).toEqual({ ...pendingAnswer, name: 'fixture/lib' });
     expect(buildPackage).toHaveBeenCalledWith({
       pkg: { name, version },
       deep: 'lib',
       externalDependencies: { react: '*', fixture: '1.0.0' },
-      base: `${config.cloudfront.url}/${prefix}%2Ffixture~lib%401.0.0`,
+      base: `${config.cloudfront.url}/${encodeURIComponent(shared.handle)}`,
+      scopedBase: `${config.cloudfront.url}/${encodeURIComponent(scoped.handle)}`,
       platforms: ['ios'],
       nativeModules: undefined,
       versioned: true,
     });
-    expect(publishBundle).toHaveBeenCalledWith(
-      [],
-      `${prefix}/fixture~lib@1.0.0`,
-      `${prefix}/fixture~lib@latest`,
+    expect(publishBundle).toHaveBeenCalledWith([], shared.handle, shared.latestHandle);
+  });
+
+  it('publishes an SDK-dependent build to the SDK-scoped handle and serves it from confirmedMarkers without S3 or Redis', async () => {
+    const sdk58 = createBundleKeys({
+      name,
+      version,
+      isLatest: true,
+      versionSnackager: true,
+      sdkVersion: '58.0.0',
+    });
+    const sdk54 = createBundleKeys({
+      name,
+      version,
+      isLatest: true,
+      versionSnackager: true,
+      sdkVersion: '54.0.0',
+    });
+    buildPackage.mockImplementationOnce(build(undefined, true));
+    fetch.mockImplementation(async (url) => {
+      if (String(url).includes('/v2/sdks/')) {
+        return Response.json({ data: [{ npmPackage: 'react-native', versionRange: '0.88.2' }] });
+      }
+      return new Response(null, { status: 403 });
+    });
+
+    expect(
+      await fetchBundle({
+        ...options(),
+        isLatest: true,
+        versionSnackager: true,
+        sdkVersion: '58.0.0',
+      }),
+    ).toEqual(pendingAnswer);
+    expect(publishBundle).toHaveBeenCalledWith([], sdk58.scoped.handle, sdk58.scoped.latestHandle);
+
+    // SDK 58 now hits its scoped handle in S3 and confirms it in memory
+    resetRedis();
+    fetch.mockReset().mockImplementation(
+      async (url) =>
+        new Response(null, {
+          status: String(url).includes(encodeURIComponent(sdk58.scoped.handle)) ? 200 : 403,
+        }),
     );
+    expect(
+      await fetchBundle({
+        ...options(),
+        isLatest: true,
+        versionSnackager: true,
+        sdkVersion: '58.0.0',
+      }),
+    ).toMatchObject({ handle: sdk58.scoped.handle });
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Repeat SDK 58 hits confirmedMarkers directly with zero S3 or Redis calls
+    fetch.mockClear();
+    checks = 0;
+    expect(
+      await fetchBundle({
+        ...options(),
+        isLatest: true,
+        versionSnackager: true,
+        sdkVersion: '58.0.0',
+      }),
+    ).toMatchObject({ handle: sdk58.scoped.handle });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(checks).toBe(0);
+
+    // SDK 54 does not hit SDK 58's scoped handle and starts its own build
+    resetRedis();
+    buildPackage.mockImplementationOnce(build(undefined, true));
+    fetch.mockImplementation(async (url) => {
+      if (String(url).includes('/v2/sdks/')) {
+        return Response.json({ data: [{ npmPackage: 'react-native', versionRange: '0.81.5' }] });
+      }
+      return new Response(null, { status: 403 });
+    });
+    expect(
+      await fetchBundle({
+        ...options(),
+        isLatest: true,
+        versionSnackager: true,
+        sdkVersion: '54.0.0',
+      }),
+    ).toEqual(pendingAnswer);
+    expect(publishBundle).toHaveBeenLastCalledWith(
+      [],
+      sdk54.scoped.handle,
+      sdk54.scoped.latestHandle,
+    );
+  });
+
+  it('builds all requested platforms when shared has only a subset so a flip to scoped stays complete', async () => {
+    const { shared, scoped } = defaultKeys;
+    fetch.mockImplementation(
+      async (url) =>
+        new Response(null, {
+          status: String(url).includes(`${encodeURIComponent(shared.handle)}-ios/.done`)
+            ? 200
+            : 403,
+        }),
+    );
+    buildPackage.mockImplementationOnce(build(undefined, true));
+
+    expect(await fetchBundle({ ...options(), platforms: ['ios', 'android'] })).toEqual(
+      pendingAnswer,
+    );
+    expect(buildPackage).toHaveBeenCalledWith({
+      pkg: { name, version },
+      deep: null,
+      externalDependencies: {},
+      base: `${config.cloudfront.url}/${encodeURIComponent(shared.handle)}`,
+      scopedBase: `${config.cloudfront.url}/${encodeURIComponent(scoped.handle)}`,
+      platforms: ['ios', 'android'],
+      nativeModules: undefined,
+      versioned: false,
+    });
+    expect(publishBundle).toHaveBeenCalledWith([], scoped.handle, null);
+  });
+
+  it('serves a bundle already published in S3 even while another build holds the shared pending lock', async () => {
+    pending = true;
+    const sdk58 = createBundleKeys({
+      name,
+      version,
+      versionSnackager: true,
+      sdkVersion: '58.0.0',
+    });
+    fetch.mockImplementation(
+      async (url) =>
+        new Response(null, {
+          status: String(url).includes(encodeURIComponent(sdk58.scoped.handle)) ? 200 : 403,
+        }),
+    );
+
+    expect(
+      await fetchBundle({
+        ...options(),
+        versionSnackager: true,
+        sdkVersion: '58.0.0',
+        answerBy: clock,
+      }),
+    ).toMatchObject({ name, version, handle: sdk58.scoped.handle });
+    expect(buildPackage).not.toHaveBeenCalled();
   });
 
   it('rebuilds every requested platform without asking S3, even while another build is pending', async () => {
@@ -425,25 +598,25 @@ describe('the build a request starts', () => {
     );
   });
 
-  it('builds the platforms missing from the output directory with local files, without asking S3', async () => {
+  it('builds with local files when a platform is missing from the output directory, without asking S3', async () => {
     const { tmpdir } = config;
     config.tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-fetch-'));
     process.env.DEBUG_LOCAL_FILES = '1';
-    const markDone = (platform: string): void => {
-      const directory = path.join(config.tmpdir, 'output', `${name}@${version}-${platform}`);
+    const markDone = (handle: string, platform: string): void => {
+      const directory = path.join(config.tmpdir, 'output', `${handle}-${platform}`);
       fs.mkdirSync(directory, { recursive: true });
       fs.writeFileSync(path.join(directory, '.done'), '');
     };
     try {
-      markDone('ios');
+      markDone(defaultKeys.scoped.handle, 'ios');
       const request = { ...options(), platforms: ['ios', 'android'] };
       expect(await fetchBundle(request)).toEqual(pendingAnswer);
       expect(buildPackage).toHaveBeenCalledWith(
-        expect.objectContaining({ platforms: ['android'] }),
+        expect.objectContaining({ platforms: ['ios', 'android'] }),
       );
 
-      markDone('android');
-      expect(await fetchBundle(request)).toMatchObject({ handle: `${name}@${version}` });
+      markDone(defaultKeys.scoped.handle, 'android');
+      expect(await fetchBundle(request)).toMatchObject({ handle: defaultKeys.scoped.handle });
       expect(buildPackage).toHaveBeenCalledTimes(1);
       expect(fetch).not.toHaveBeenCalled();
     } finally {
@@ -452,14 +625,14 @@ describe('the build a request starts', () => {
     }
   });
 
-  it('answers pending at once when another request is building the package and the deadline has passed', async () => {
+  it('answers pending at once when S3 misses, another request is building, and the deadline has passed', async () => {
     pending = true;
     const info = spyOn(logger, 'info');
 
     expect(await fetchBundle({ ...options(), answerBy: clock })).toEqual(pendingAnswer);
     expect(info).toHaveBeenCalledWith(expect.anything(), 'bundling is still in progress');
     expect(checks).toBe(1);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(buildPackage).not.toHaveBeenCalled();
   });
 
@@ -474,15 +647,15 @@ describe('the build a request starts', () => {
 
     const response = fetchBundle(options());
     await waiting.promise;
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     fetch.mockImplementation(async () => new Response(null, { status: 200 }));
     built.resolve(true);
     expect(await response).toMatchObject({
       name,
       version,
-      handle: `${name}@${version}`,
+      handle: defaultKeys.shared.handle,
     });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
     expect(buildPackage).not.toHaveBeenCalled();
   });
 
@@ -504,7 +677,7 @@ describe('the build a request starts', () => {
   });
 
   it('logs a result that Redis fails to record after the request was answered', async () => {
-    const built = Promise.withResolvers<never[]>();
+    const built = Promise.withResolvers<{ files: never[]; sdkDependent: boolean }>();
     buildPackage.mockImplementation(() => built.promise);
     const lateFailure = Promise.withResolvers<unknown>();
     spyOn(logger, 'error').mockImplementation((...args: unknown[]) => {
@@ -516,7 +689,7 @@ describe('the build a request starts', () => {
 
     expect(await fetchBundle({ ...options(), answerBy: clock })).toEqual(pendingAnswer);
     recordFailure = new Error('Redis unavailable');
-    built.resolve([]);
+    built.resolve({ files: [], sdkDependent: false });
     expect(await lateFailure.promise).toMatchObject({ error: recordFailure });
   });
 });

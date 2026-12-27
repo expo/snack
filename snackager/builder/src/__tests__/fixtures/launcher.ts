@@ -10,7 +10,7 @@ switch (scenario) {
   case 'killed-after-build':
     // Answer with a bundle that holds the job as received
     writeFrame({ type: 'file', platform: 'ios', path: 'bundle.js' }, readFrame());
-    writeFrame({ type: 'done' });
+    writeFrame({ type: 'done', sdkDependent: false });
     if (scenario === 'killed-after-build') {
       process.kill(process.pid, 'SIGKILL');
     }

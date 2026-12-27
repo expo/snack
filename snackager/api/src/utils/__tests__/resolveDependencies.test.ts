@@ -31,20 +31,17 @@ const fixture: Record<string, Package> = {
   },
 };
 
-it('returns non-latest version', () => {
-  expect(resolveDependencies(fixture['1.0.1'], false)).toMatchObject({
+it('returns package and empty dependencies for root module', () => {
+  expect(resolveDependencies(fixture['1.0.1'])).toEqual({
     pkg: fixture['1.0.1'],
-    hash: '<package>@1.0.1',
-    latestHash: null,
+    dependencies: {},
   });
 });
 
-it('returns latest version and deep module', () => {
-  expect(resolveDependencies(fixture['1.0.0'], true, 'lib/some/module')).toMatchObject({
+it('includes the package itself as a dependency for a deep module', () => {
+  expect(resolveDependencies(fixture['1.0.0'], 'lib/some/module')).toEqual({
     pkg: fixture['1.0.0'],
-    hash: '<package>~lib~some~module@1.0.0',
     dependencies: { '<package>': '1.0.0' },
-    latestHash: '<package>~lib~some~module@latest',
   });
 });
 
@@ -57,29 +54,29 @@ it.each([
   ['13.5.1', null, []],
   ['8.10.1', 'firestore', ['firebase']],
 ] as const)('resolves peers for firebase@%s subpath %s', (version, deep, peers) => {
-  expect(resolveDependencies({ name: 'firebase', version }, false, deep).dependencies).toEqual(
+  expect(resolveDependencies({ name: 'firebase', version }, deep).dependencies).toEqual(
     Object.fromEntries(peers.map((name) => [name, version])),
   );
 });
 
 it('adds `@expo/vector-icons` instead of `react-native-vector-icons` as peer dependency', () => {
-  const result = resolveDependencies(fixture['1.1.0'], true);
+  const result = resolveDependencies(fixture['1.1.0']);
   expect(result.dependencies).toHaveProperty('@expo/vector-icons');
   expect(result.dependencies).not.toHaveProperty('react-native-vector-icons');
 });
 
 it('ignores `react-native-windows` as dependency', () => {
-  const result = resolveDependencies(fixture['2.0.0'], false);
+  const result = resolveDependencies(fixture['2.0.0']);
   expect(result.dependencies).not.toHaveProperty('react-native-windows');
 });
 
 it('ignores `react-native-windows` as peer dependency', () => {
-  const result = resolveDependencies(fixture['2.1.0'], false);
+  const result = resolveDependencies(fixture['2.1.0']);
   expect(result.dependencies).not.toHaveProperty('react-native-windows');
 });
 
 it('hides `@babel/core` as peer dependency', () => {
-  const result = resolveDependencies(fixture['3.0.0'], false);
+  const result = resolveDependencies(fixture['3.0.0']);
   expect(result.dependencies).not.toHaveProperty('@babel/core');
   expect(result.pkg.peerDependencies).not.toHaveProperty('@babel/core');
 });
@@ -90,7 +87,7 @@ it('answers another peer dependency through peerDependencyVersion', () => {
     version: '1.0.0',
     peerDependencies: { 'react-native-svg': '12.x || 13.x', redux: '>4.0.0' },
   };
-  expect(resolveDependencies(pkg, false).dependencies).toEqual({
+  expect(resolveDependencies(pkg).dependencies).toEqual({
     'react-native-svg': '13.x',
     redux: '^4.0.0',
   });
@@ -103,7 +100,7 @@ it('answers the dependencies Snack provides as peer dependencies, except ignored
     peerDependencies: { react: '^18.0.0' },
     dependencies: { react: '18.2.0', 'react-native': '0.73.0', lodash: '^4.0.0', metro: '0.80.0' },
   };
-  expect(resolveDependencies(pkg, false).dependencies).toEqual({
+  expect(resolveDependencies(pkg).dependencies).toEqual({
     react: '18.0.0',
     'react-native': '0.73.0',
   });
@@ -112,7 +109,7 @@ it('answers the dependencies Snack provides as peer dependencies, except ignored
 describe('version specifiers', () => {
   function resolveWithDependency(version: string, section = 'dependencies') {
     const pkg = { name: '<package>', version: '1.0.0', [section]: { dependency: version } };
-    return () => resolveDependencies(pkg, true);
+    return () => resolveDependencies(pkg);
   }
 
   it.each(['1.2.3', '^1.2.3', '~1.2', '1.x', '>=1 <2', '*', '', 'latest', 'next', 'canary-2024.1'])(

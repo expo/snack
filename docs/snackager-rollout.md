@@ -21,6 +21,8 @@ To roll back the Snackager API, run `kubectl -n ENVIRONMENT rollout undo deploym
 
 The Snackager builder needs a Snackager API that uploads each `bundle.js` after the files it loads. Before rolling the API back to a release that uploads them together, roll back the builder to a release that keeps each platform’s assets in its own folder, then wait six minutes for its running builds to finish. To go forward again, deploy the API before sending traffic to the newer builder.
 
+The Snackager API needs a Snackager builder that switches asset URLs to `scopedBase` and reports `sdkDependent` on the final frame of every build. With an older builder, every uncached build fails, so restore the builder’s traffic with `--to-latest` before deploying this API. The workflow deploys the builder first; before rolling the builder back past that protocol change, roll back the API first and wait six minutes for running builds to finish.
+
 ## Comparison
 
 After deploying the API to staging, check `/status`, `/version` and CORS through the load balancer. Verify that Sentry reports errors under the deployed revision. Check the load balancer logs for HTTP 502 responses when it reuses idle connections.

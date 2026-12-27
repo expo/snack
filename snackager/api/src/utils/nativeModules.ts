@@ -1,3 +1,4 @@
+import { isValidSdkVersion } from './parseRequest';
 import config from '../config';
 import logger from '../../../shared/logger';
 
@@ -16,8 +17,8 @@ export async function nativeModules(sdkVersion?: string): Promise<Versions | nul
     return cached.versions;
   }
   try {
-    if (sdkVersion !== 'UNVERSIONED' && !/^\d+\.\d+\.\d+$/.test(sdkVersion)) {
-      throw new Error('Expected a numeric SDK version or UNVERSIONED.');
+    if (!isValidSdkVersion(sdkVersion)) {
+      throw new Error('Expected a supported major SDK version or UNVERSIONED.');
     }
     const response = await fetch(`${config.api.url}/v2/sdks/${sdkVersion}/native-modules`, {
       signal: AbortSignal.timeout(10_000),
@@ -26,6 +27,11 @@ export async function nativeModules(sdkVersion?: string): Promise<Versions | nul
       throw new Error(`Native module lookup returned HTTP ${response.status}.`);
     }
     const { data } = (await response.json()) as NativeModulesResponse;
+    // Unreleased SDKs, and SDK 32 and older, answer HTTP 200 with an empty list. Fail the lookup
+    // so SDK-dependent packages do not publish wrong versions under that SDK's handle.
+    if (!data.length && sdkVersion !== 'UNVERSIONED') {
+      throw new Error(`The API lists no native modules for SDK ${sdkVersion}.`);
+    }
     const versions: Versions = Object.create(null);
     for (const { npmPackage, versionRange } of data) {
       versions[npmPackage] = versionRange;

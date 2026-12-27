@@ -4,14 +4,16 @@ import { Readable } from 'node:stream';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { UnbundleablePackageError } from '../errors';
-import { encodeArtifact, receiveArtifacts, type Artifact } from '../artifacts';
+import { encodeArtifact, receiveArtifacts, type Artifact, type BuildArtifacts } from '../artifacts';
 import { maxOutputBytes, type Frame } from '../protocol';
 
 const header = { type: 'file', platform: 'ios', path: 'bundle.js', encoding: 'gzip' };
 const body = gzipSync('bundle');
 const file = { header, body };
-const done = { header: { type: 'done' }, body: Buffer.alloc(0) };
+const done = { header: { type: 'done', sdkDependent: false }, body: Buffer.alloc(0) };
 const invalid = 'Invalid or duplicate build artifact.';
+const missingSdkDependent =
+  'The builder did not report whether the build depends on the SDK version. Send traffic to a Snackager builder that reports sdkDependent, then retry.';
 const incomplete = 'Incomplete build response. No artifacts were published.';
 const tooLarge = 'Build output exceeds 2,000 files or 64 MiB.';
 
@@ -34,7 +36,22 @@ it('accepts identity files, and gzip JavaScript and maps, exactly as the builder
     },
     { platform: 'android', path: 'bundle.js', body: Buffer.from('bundle'), encoding: 'identity' },
   ];
-  expect(await receive([...files.map(message), done], ['ios', 'android'])).toEqual(files);
+  expect(await receive([...files.map(message), done], ['ios', 'android'])).toEqual({
+    files,
+    sdkDependent: false,
+  });
+  expect(
+    await receive(
+      [
+        ...files.map(message),
+        { header: { type: 'done', sdkDependent: true }, body: Buffer.alloc(0) },
+      ],
+      ['ios', 'android'],
+    ),
+  ).toEqual({
+    files,
+    sdkDependent: true,
+  });
 });
 
 it.each<{ reason: string; frames: Frame[]; platforms?: string[]; error: string | RegExp }>([
@@ -61,6 +78,16 @@ it.each<{ reason: string; frames: Frame[]; platforms?: string[]; error: string |
     reason: 'completion with a body',
     frames: [file, { header: { type: 'done' }, body }],
     error: invalid,
+  },
+  {
+    reason: 'completion without sdkDependent flag',
+    frames: [file, { header: { type: 'done' }, body: Buffer.alloc(0) }],
+    error: missingSdkDependent,
+  },
+  {
+    reason: 'completion with a non-boolean sdkDependent flag',
+    frames: [file, { header: { type: 'done', sdkDependent: 'yes' }, body: Buffer.alloc(0) }],
+    error: missingSdkDependent,
   },
   {
     reason: 'corrupt gzip',
@@ -155,7 +182,7 @@ it('accepts up to 2,000 files and rejects more', async () => {
     }),
   );
   const extra = { ...assets[0], header: { ...assets[0].header, path: 'assets/extra.png' } };
-  expect(await receive([file, ...assets, done])).toHaveLength(2000);
+  expect((await receive([file, ...assets, done])).files).toHaveLength(2000);
   await expect(receive([file, ...assets, extra, done])).rejects.toThrow(tooLarge);
 });
 
@@ -169,7 +196,7 @@ it('accepts up to 64 MiB as sent and rejects more', async () => {
     header: { ...header, path: 'assets/b.png', encoding: 'identity' },
     body: Buffer.alloc(1),
   };
-  expect(await receive([...frames, done])).toHaveLength(2);
+  expect((await receive([...frames, done])).files).toHaveLength(2);
   await expect(receive([...frames, extra, done])).rejects.toThrow(tooLarge);
 });
 
@@ -183,7 +210,7 @@ it('accepts up to 64 MiB when decoded and rejects more', async () => {
     },
   ];
   const extra = { header: { ...header, path: 'other.js' }, body: gzipSync(Buffer.alloc(1)) };
-  expect(await receive([...frames, done])).toHaveLength(2);
+  expect((await receive([...frames, done])).files).toHaveLength(2);
   await expect(receive([...frames, extra, done])).rejects.toThrow(
     'Decoded build output exceeds 64 MiB.',
   );
@@ -202,9 +229,12 @@ it('gzips JavaScript and maps from the bundler only with SNACKAGER_GZIP=1', asyn
     encoding: 'identity' as const,
   }));
   process.env = { ...process.env, SNACKAGER_GZIP: '0' };
-  expect(await receive([...frames, done], ['ios'], 'bundler')).toEqual(identity);
+  expect(await receive([...frames, done], ['ios'], 'bundler')).toEqual({
+    files: identity,
+    sdkDependent: false,
+  });
   process.env.SNACKAGER_GZIP = '1';
-  const gzipped = await receive([...frames, done], ['ios'], 'bundler');
+  const { files: gzipped } = await receive([...frames, done], ['ios'], 'bundler');
   expect(gzipped.map(({ encoding }) => encoding)).toEqual(['gzip', 'gzip', 'identity']);
   expect(gzipped.map(({ body }, i) => (i < 2 ? gunzipSync(body) : body))).toEqual(
     identity.map(({ body }) => body),
@@ -248,7 +278,7 @@ function receive(
   frames: Frame[],
   platforms = ['ios'],
   source: 'bundler' | 'builder' = 'builder',
-): Promise<Artifact[]> {
+): Promise<BuildArtifacts> {
   return receiveArtifacts(Readable.from(frames), platforms, source);
 }
 

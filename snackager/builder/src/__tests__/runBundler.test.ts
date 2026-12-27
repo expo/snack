@@ -92,7 +92,11 @@ afterEach(() => {
 
 it('runs the bundler in a sandbox whose flags are literals apart from its name, and returns its files', async () => {
   scenario = 'build';
-  const [file] = await runBundler(job, new AbortController().signal);
+  const {
+    files: [file],
+    sdkDependent,
+  } = await runBundler(job, new AbortController().signal);
+  expect(sdkDependent).toBe(false);
   // The stand-in answers with the job it received as the bundle
   expect(file).toMatchObject({ platform: 'ios', path: 'bundle.js', encoding: 'identity' });
   expect(JSON.parse(file.body.toString())).toEqual({ ...job, noxcturnal: false });
@@ -171,7 +175,9 @@ it.each([
   delete require.cache[require.resolve('../runBundler')];
   const reloaded: typeof import('../runBundler') = require('../runBundler');
   // The job's own value never counts
-  const [file] = await reloaded.runBundler(
+  const {
+    files: [file],
+  } = await reloaded.runBundler(
     { ...job, versioned, noxcturnal: !noxcturnal },
     new AbortController().signal,
   );

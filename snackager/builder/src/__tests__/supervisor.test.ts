@@ -5,7 +5,7 @@ import process from 'node:process';
 
 import { startProgram } from './program';
 import { UnbundleablePackageError } from '../../../shared/errors';
-import type { Artifact } from '../../../shared/artifacts';
+import type { Artifact, BuildArtifacts } from '../../../shared/artifacts';
 import { maxJobBytes, maxOutputBytes, readFrames, type Frame } from '../../../shared/protocol';
 import type { BuildJob } from '../runBuild';
 
@@ -15,7 +15,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 // Find the sandbox launcher, which test machines lack
 const accessSync = mock();
 mock.module('node:fs', () => ({ ...fs, accessSync }));
-const runBundler = mock<(job: BuildJob, signal: AbortSignal) => Promise<Artifact[]>>();
+const runBundler = mock<(job: BuildJob, signal: AbortSignal) => Promise<BuildArtifacts>>();
 mock.module('../runBundler', () => ({ runBundler, sandbox }));
 const { serve }: typeof import('../supervisor') = require('../supervisor');
 
@@ -73,7 +73,7 @@ it.each([
 });
 
 it('accepts a job of up to 1 MiB and refuses a larger one with 413', async () => {
-  runBundler.mockResolvedValue([]);
+  runBundler.mockResolvedValue({ files: [], sdkDependent: false });
   const { url } = await start();
   const body = JSON.stringify(job);
   const largest = body.padEnd(maxJobBytes);
@@ -94,9 +94,12 @@ it.each([
     body: { ...job, pkg: { name: 'fixture', version: 'latest' } },
   },
   { problem: 'has no asset base', body: { ...job, base: undefined } },
+  { problem: 'has a scoped asset base that is not a string', body: { ...job, scopedBase: 1 } },
   { problem: 'has a deep path that is not a string', body: { ...job, deep: 1 } },
   { problem: 'has a deep path with a backslash', body: { ...job, deep: 'build\\esm' } },
   { problem: 'has a deep path out of the package', body: { ...job, deep: 'build/../..' } },
+  { problem: 'has a deep path with a current-directory segment', body: { ...job, deep: './esm' } },
+  { problem: 'has a deep path with an empty segment', body: { ...job, deep: 'build//esm' } },
   { problem: 'has platforms that are not a list', body: { ...job, platforms: 'ios' } },
   { problem: 'has no platforms', body: { ...job, platforms: [] } },
   {
@@ -124,19 +127,25 @@ it('streams the files of a job with their encodings, then a done message', async
     { platform: 'ios', path: 'bundle.js', body: Buffer.from('gzipped'), encoding: 'gzip' },
     { platform: 'web', path: 'assets/icon.png', body: Buffer.from('icon'), encoding: 'identity' },
   ];
-  runBundler.mockResolvedValue(files);
+  runBundler.mockResolvedValue({ files, sdkDependent: true });
   const { url } = await start();
-  const response = await post(url, JSON.stringify(job));
+  const response = await post(
+    url,
+    JSON.stringify({ ...job, scopedBase: 'https://example.com/scoped' }),
+  );
   expect(response.headers.get('content-type')).toBe('application/octet-stream');
   expect(await messages(response)).toEqual([
     ...files.map(({ body, ...header }) => ({ header: { type: 'file', ...header }, body })),
-    { header: { type: 'done' }, body: Buffer.alloc(0) },
+    { header: { type: 'done', sdkDependent: true }, body: Buffer.alloc(0) },
   ]);
-  expect(runBundler).toHaveBeenCalledWith(job, expect.any(AbortSignal));
+  expect(runBundler).toHaveBeenCalledWith(
+    { ...job, scopedBase: 'https://example.com/scoped' },
+    expect.any(AbortSignal),
+  );
 });
 
 it.each([undefined, null])('accepts a job whose deep path is %p', async (deep) => {
-  runBundler.mockResolvedValue([]);
+  runBundler.mockResolvedValue({ files: [], sdkDependent: false });
   const { url } = await start();
   expect((await post(url, JSON.stringify({ ...job, deep }))).status).toBe(200);
   expect(runBundler).toHaveBeenCalledTimes(1);
@@ -161,7 +170,7 @@ it('reports a failed build as an error message', async () => {
 });
 
 it('stops the build when the client goes away, and writes nothing more', async () => {
-  let building!: Promise<Artifact[]>;
+  let building!: Promise<BuildArtifacts>;
   const started = Promise.withResolvers<AbortSignal>();
   runBundler.mockImplementation((_job, signal) => {
     started.resolve(signal);

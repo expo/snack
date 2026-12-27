@@ -40,11 +40,17 @@ type Options = {
   cwd?: string;
   deep?: string | null;
   base: string;
+  scopedBase?: string;
   externalDependencies: { [key: string]: string | null };
   platforms: string[];
   nativeModules?: Record<string, string> | null;
   installed?: InstalledPackage;
   noxcturnal?: boolean;
+};
+
+export type BundleOutput = {
+  files: { [key: string]: { [key: string]: Buffer } };
+  sdkDependent: boolean;
 };
 
 type ResolvedEntry = {
@@ -275,9 +281,13 @@ async function packageBundleUnsafe({
   return files;
 }
 
-export default (async function packageBundle(
+export default async function packageBundle(
   options: Options,
 ): Promise<{ [key: string]: { [key: string]: Buffer } }> {
+  return (await packageBundleWithScope(options)).files;
+}
+
+export async function packageBundleWithScope(options: Options): Promise<BundleOutput> {
   // Share Babel's output and minified scripts between platforms and attempts. babel-loader creates
   // the folder on its first write.
   const babelCacheDirectory = path.join(os.tmpdir(), `snackager-babel-${randomUUID()}`);
@@ -290,7 +300,7 @@ export default (async function packageBundle(
         logger.warn({ error: e, babelCacheDirectory }, 'could not remove the Babel cache folder'),
       );
   }
-});
+}
 
 async function bundleWithRetries(
   {
@@ -300,17 +310,20 @@ async function bundleWithRetries(
     externalDependencies,
     platforms,
     base,
+    scopedBase,
     nativeModules,
     installed,
     noxcturnal,
   }: Options,
   babelCacheDirectory: string,
   minifiedSources: Map<string, webpack.sources.Source>,
-): Promise<{ [key: string]: { [key: string]: Buffer } }> {
+): Promise<BundleOutput> {
   let externals = Object.keys(externalDependencies);
   const logMetadata = { pkg };
   const initialPlatforms = platforms;
   let installedDependencies: string[] = [];
+  let currentBase = base;
+  let sdkDependent = false;
   for (let i = 0; i < 10; i++) {
     try {
       const files = await packageBundleUnsafe({
@@ -319,7 +332,7 @@ async function bundleWithRetries(
         deep,
         externals,
         platforms,
-        base,
+        base: currentBase,
         installed,
         noxcturnal,
         babelCacheDirectory,
@@ -330,7 +343,7 @@ async function bundleWithRetries(
           files[platform] = { 'bundle.js': Buffer.alloc(0) };
         }
       });
-      return files;
+      return { files, sdkDependent };
     } catch (e) {
       if (e instanceof ModuleCompileError) {
         throw e;
@@ -390,33 +403,23 @@ async function bundleWithRetries(
                 packageUsesSources[packageName] ||
                 (!externals.includes(packageName) && !isExternal(packageName))
               ) {
-                let version = '*';
-                const sdkReactNative = nativeModules?.['react-native'];
-                if (pkg.dependencies?.[packageName]) {
-                  version = pkg.dependencies[packageName];
-                } else if (
-                  packageName === 'react-native' &&
-                  sdkReactNative &&
-                  semver.gte(semver.minVersion(sdkReactNative)!, '0.81.0')
-                ) {
-                  // Match the React Native that the app runs. SDK 53 and older are left out because
-                  // `processColor` in their versions does not build for web, and smolpm cannot install
-                  // those of SDK 52 and 53.
-                  version = sdkReactNative;
-                } else if (externalDependencies[packageName]) {
-                  version = externalDependencies[packageName]!;
-                } else if (pkg.devDependencies?.[packageName]) {
-                  version = pkg.devDependencies[packageName];
-                  if (!isValidVersionSpecifier(version)) {
-                    throw new UnsupportedVersionPackageError(
-                      `Snack does not support non-semver version references, found: "${packageName}" = "${version}".`,
-                    );
+                if (readsSdkVersions(pkg, externalDependencies, packageName)) {
+                  sdkDependent = true;
+                  if (scopedBase) {
+                    currentBase = scopedBase;
                   }
-                } else if (nativeModules === null) {
-                  throw new Error('The SDK version lookup failed. Retry the build.', { cause: e });
-                } else if (nativeModules && Object.hasOwn(nativeModules, packageName)) {
-                  version = nativeModules[packageName];
+                  if (nativeModules === null) {
+                    throw new Error('The SDK version lookup failed. Retry the build.', {
+                      cause: e,
+                    });
+                  }
                 }
+                const version = resolveMissingDependencyVersion(
+                  pkg,
+                  externalDependencies,
+                  nativeModules,
+                  packageName,
+                );
 
                 if (version === '*') {
                   logger.warn(
@@ -450,13 +453,20 @@ async function bundleWithRetries(
           throw e;
         }
       } catch (err) {
+        // A failed SDK lookup is temporary, so do not publish a build without web because of it
+        const lookupFailed = sdkDependent && nativeModules === null;
         // Not all packages bundle correctly on the web platform.
         // An example is "react-native-screens/native-stack" which imports
         // "react-native/Libraries/ReactNative/AppContainer". This import depends on
         // "../../Utilities/Platform.ios.js" or "../../Utilities/Platform.android.js",
         // but fails to resolve on web. When bundling for web fails, continue with
         // the other platforms.
-        if (e.message.includes('.web.') && platforms.includes('web') && platforms.length > 1) {
+        if (
+          !lookupFailed &&
+          e.message.includes('.web.') &&
+          platforms.includes('web') &&
+          platforms.length > 1
+        ) {
           platforms = platforms.filter((platform) => platform !== 'web');
           logger.warn(
             logMetadata,
@@ -485,6 +495,54 @@ async function bundleWithRetries(
   // This is a fail-safe situation in case the installation of dependencies
   // does not resolve the "Missing modules" reported by the bundler.
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
+}
+
+// Return whether resolving a missing dependency consults the SDK's native module versions
+function readsSdkVersions(
+  pkg: Package,
+  externalDependencies: { [key: string]: string | null },
+  packageName: string,
+): boolean {
+  return (
+    !pkg.dependencies?.[packageName] &&
+    (packageName === 'react-native' ||
+      !(externalDependencies[packageName] || pkg.devDependencies?.[packageName]))
+  );
+}
+
+function resolveMissingDependencyVersion(
+  pkg: Package,
+  externalDependencies: { [key: string]: string | null },
+  nativeModules: Record<string, string> | null | undefined,
+  packageName: string,
+): string {
+  if (pkg.dependencies?.[packageName]) {
+    return pkg.dependencies[packageName];
+  }
+  if (packageName === 'react-native') {
+    const sdkReactNative = nativeModules?.['react-native'];
+    if (sdkReactNative && semver.gte(semver.minVersion(sdkReactNative)!, '0.81.0')) {
+      // Match the React Native that the app runs. SDK 53 and older are left out because
+      // `processColor` in their versions does not build for web, and smolpm cannot install
+      // those of SDK 52 and 53.
+      return sdkReactNative;
+    }
+  }
+  if (externalDependencies[packageName]) {
+    return externalDependencies[packageName]!;
+  }
+  if (pkg.devDependencies?.[packageName]) {
+    const version = pkg.devDependencies[packageName];
+    if (!isValidVersionSpecifier(version)) {
+      throw new UnsupportedVersionPackageError(
+        `Snack does not support non-semver version references, found: "${packageName}" = "${version}".`,
+      );
+    }
+    return version;
+  }
+  return nativeModules && Object.hasOwn(nativeModules, packageName)
+    ? nativeModules[packageName]
+    : '*';
 }
 
 function resolveEntry(

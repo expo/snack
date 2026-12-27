@@ -12,9 +12,9 @@ const installed = {
   cwd: '/root/node_modules/fixture',
 } as unknown as InstalledPackage;
 const installPackage = mock(async () => installed);
-const packageBundle = mock();
+const packageBundleWithScope = mock();
 mock.module('../utils/installPackage', () => ({ default: installPackage }));
-mock.module('../utils/packageBundle', () => ({ default: packageBundle }));
+mock.module('../utils/packageBundle', () => ({ packageBundleWithScope }));
 const checkOutputSize = mock(async () => {});
 mock.module('../utils/checkOutputSize', () => ({ default: checkOutputSize }));
 const { runBuild }: typeof import('../runBuild') = require('../runBuild');
@@ -29,30 +29,39 @@ const job: BuildJob = {
 };
 
 it("installs the package from the registry given, bundles it, and lists each platform's files", async () => {
-  packageBundle.mockResolvedValue({
-    ios: { 'bundle.js': Buffer.from('ios'), 'assets/icon.png': Buffer.from('icon') },
-    web: { 'bundle.js': Buffer.from('web') },
+  packageBundleWithScope.mockResolvedValue({
+    files: {
+      ios: { 'bundle.js': Buffer.from('ios'), 'assets/icon.png': Buffer.from('icon') },
+      web: { 'bundle.js': Buffer.from('web') },
+    },
+    sdkDependent: true,
   });
   const registry = mockRegistry({});
-  expect(await runBuild(job, registry)).toEqual([
-    { platform: 'ios', path: 'bundle.js', body: Buffer.from('ios'), encoding: 'identity' },
-    { platform: 'ios', path: 'assets/icon.png', body: Buffer.from('icon'), encoding: 'identity' },
-    { platform: 'web', path: 'bundle.js', body: Buffer.from('web'), encoding: 'identity' },
-  ]);
+  expect(await runBuild(job, registry)).toEqual({
+    files: [
+      { platform: 'ios', path: 'bundle.js', body: Buffer.from('ios'), encoding: 'identity' },
+      { platform: 'ios', path: 'assets/icon.png', body: Buffer.from('icon'), encoding: 'identity' },
+      { platform: 'web', path: 'bundle.js', body: Buffer.from('web'), encoding: 'identity' },
+    ],
+    sdkDependent: true,
+  });
   expect(installPackage).toHaveBeenCalledWith(job.pkg, { registry });
-  expect(packageBundle).toHaveBeenCalledWith({ ...job, installed });
+  expect(packageBundleWithScope).toHaveBeenCalledWith({ ...job, installed });
   expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('releases the installed packages when bundling fails', async () => {
-  packageBundle.mockRejectedValue(new Error('Bundling failed'));
+  packageBundleWithScope.mockRejectedValue(new Error('Bundling failed'));
   await expect(runBuild(job)).rejects.toThrow('Bundling failed');
   expect(installPackage).toHaveBeenCalledWith(job.pkg, { registry: undefined });
   expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('fails when the check of the output fails', async () => {
-  packageBundle.mockResolvedValue({ ios: { 'bundle.js': Buffer.from('ios') } });
+  packageBundleWithScope.mockResolvedValue({
+    files: { ios: { 'bundle.js': Buffer.from('ios') } },
+    sdkDependent: false,
+  });
   const failure = new PackageTooLargeError('Import single fonts');
   checkOutputSize.mockRejectedValueOnce(failure);
   await expect(runBuild(job)).rejects.toBe(failure);
@@ -72,7 +81,7 @@ it('converts unsupported specifiers from install or bundling to UnsupportedVersi
   await expect(runBuild(job)).rejects.toThrow('Registry unavailable');
 
   release.mockClear();
-  packageBundle.mockRejectedValueOnce(
+  packageBundleWithScope.mockRejectedValueOnce(
     new UnsupportedSpecifierError('missing-dependency', 'child', 'file:./child'),
   );
   await expect(runBuild(job)).rejects.toBeInstanceOf(UnsupportedVersionPackageError);

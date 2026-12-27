@@ -21,13 +21,10 @@ type ResolvedDependencies = {
   pkg: Package;
   // TODO: fix possible `null` for dependency and replace this with `Package['dependencies']`
   dependencies: { [key: string]: string | null };
-  hash: string;
-  latestHash: string | null;
 };
 
 export default function resolveDependencies(
   pkg: Package,
-  isLatest: boolean,
   deep?: string | null,
 ): ResolvedDependencies {
   const { version } = pkg;
@@ -78,16 +75,9 @@ export default function resolveDependencies(
     }
   }
 
-  const hash = `${pkg.name}${deep ? `/${deep}` : ''}@${version}`.replace(/\//g, '~');
-  const latestHash = isLatest
-    ? `${pkg.name}${deep ? `/${deep}` : ''}@latest`.replace(/\//g, '~')
-    : null;
-
   return {
     pkg,
     dependencies,
-    hash,
-    latestHash,
   };
 }
 

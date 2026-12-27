@@ -3,7 +3,7 @@ const cacheBusting: { version: number; packages: { [name: string]: number } } = 
    * Main version. Incrementing this causes all cached bundles
    * to be invalidated and rebuild when requested.
    * */
-  version: 1,
+  version: 2,
   /**
    * Package specific invalidations.
    * Adding or updating a version causes all cached bundled

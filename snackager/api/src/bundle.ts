@@ -21,6 +21,9 @@ export default async function bundle(req: Request): Promise<Response> {
   let request: BundleRequest;
   try {
     const decodedPath = decodeURIComponent(url.pathname).replace(/^\/bundle/, '');
+    if (decodedPath.includes('?')) {
+      throw new Error('Failed to parse request');
+    }
     request = parseRequest(decodedPath + url.search);
   } catch (e) {
     return new Response(e.message, { status: 400, headers: noStoreHeaders });

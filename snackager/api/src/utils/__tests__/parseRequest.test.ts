@@ -8,12 +8,31 @@ it.each([
   '/@../lodash',
   '/@scope/.',
   '/@scope/..',
+  '/lodash/.',
+  '/lodash/./index',
+  '/lodash/lib/./index',
   '/lodash/../private',
   '/lodash/src/..\\private',
+  '/lodash/lib//index',
+  '/lodash/lib/',
+  '/lodash/lib#frag',
+  '/lodash/lib\x00index',
+  '/lodash/lib\x7findex',
   '/lodash?platforms=ios,invalid',
   '/lodash?platforms=../private',
   '/lodash?platforms=ios&platforms=web',
-])('rejects unsafe package paths or platforms: %s', (url) => {
+  '/lodash?sdkVersion=',
+  '/lodash?sdkVersion=0.0.0',
+  '/lodash?sdkVersion=058.0.0',
+  '/lodash?sdkVersion=58.1.0',
+  '/lodash?sdkVersion=58.0.1',
+  '/lodash?sdkVersion=201.0.0',
+  '/lodash?sdkVersion=999.999.999',
+  '/lodash?sdkVersion=49',
+  '/lodash?sdkVersion=49.0.0-beta',
+  '/lodash?sdkVersion=../49.0.0',
+  '/lodash?sdkVersion=49.0.0&sdkVersion=50.0.0',
+])('rejects unsafe package paths, platforms, or SDK versions: %s', (url) => {
   expect(() => parseRequest(url)).toThrow();
 });
 
@@ -25,6 +44,7 @@ it.each([
   ['/lodash', {}],
   ['/@scoped/lodash', scoped],
   ['/lodash/bounce/index', deep],
+  ['/lodash/bounce~index', { deep: 'bounce~index' }],
   ['/lodash/bounce/index?platforms=ios', { ...deep, platforms: ['ios'] }],
   ['/lodash@14.5.2', tagged],
   ['/lodash/bounce/index@14.5.2', { ...deep, ...tagged }],
@@ -32,6 +52,9 @@ it.each([
     '/lodash/bounce/index?sdkVersion=49.0.0&platforms=ios',
     { ...deep, sdkVersion: '49.0.0', platforms: ['ios'] },
   ],
+  ['/lodash?sdkVersion=1.0.0', { sdkVersion: '1.0.0' }],
+  ['/lodash?sdkVersion=200.0.0', { sdkVersion: '200.0.0' }],
+  ['/lodash?sdkVersion=UNVERSIONED', { sdkVersion: 'UNVERSIONED' }],
   [
     '/lodash/bounce/index?platforms=android,ios,android',
     { ...deep, platforms: ['ios', 'android'] },
@@ -68,11 +91,9 @@ it.each([
   expect(() => parseRequest(url)).toThrow(message);
 });
 
-it('takes the first SDK version and the cache options from the query', () => {
+it('reads sdkVersion and the cache options from the query', () => {
   expect(
-    parseRequest(
-      '/lodash?sdkVersion=49.0.0&sdkVersion=50.0.0&bypassCache=true&version_snackager=true',
-    ),
+    parseRequest('/lodash?sdkVersion=49.0.0&bypassCache=true&version_snackager=true'),
   ).toMatchObject({ sdkVersion: '49.0.0', bypassMetadataCache: true, versionSnackager: true });
 });
 

@@ -11,6 +11,7 @@ import {
 } from '../../../../shared/errors';
 import type { RedisClient } from '../../external/redis';
 import { finishBuild, isBuildPending, startBuild, waitForBuild } from '../buildStatus';
+import { createBundleKeys } from '../bundleKey';
 
 const fetchMetadata = mock();
 const fetchManifest = mock();
@@ -42,9 +43,8 @@ describeWithRedis('build status in Redis', () => {
     const handle = randomUUID();
     request = {
       statusKey: 'test/build/' + handle,
-      handle,
-      sdkVersion: '55.0.0',
-      unavailable: ['ios', 'android'],
+      failureHandle: handle,
+      platforms: ['ios', 'android'],
       rebuild: false,
     };
   });
@@ -96,7 +96,8 @@ describeWithRedis('build status in Redis', () => {
     fetch.mockImplementation(async () => new Response(null, { status: 200 }));
     const result = await get(url);
     expect(result.status).toBe(200);
-    expect(await result.json()).toMatchObject({ name, version, handle: `${name}@${version}` });
+    const { shared } = createBundleKeys({ name, version, versionSnackager: false });
+    expect(await result.json()).toMatchObject({ name, version, handle: shared.handle });
     expect(buildPackage).toHaveBeenCalledTimes(1);
   });
 
@@ -111,7 +112,7 @@ describeWithRedis('build status in Redis', () => {
     });
     let buildStarted!: () => void;
     const started = new Promise<void>((resolve) => (buildStarted = resolve));
-    let finish!: (files: never[]) => void;
+    let finish!: (result: { files: never[]; sdkDependent: boolean }) => void;
     buildPackage.mockImplementation(() => {
       buildStarted();
       return new Promise((resolve) => (finish = resolve));
@@ -128,13 +129,72 @@ describeWithRedis('build status in Redis', () => {
     // more than one check
     await Bun.sleep(1500);
     expect(secondAnswered).toBe(false);
-    finish([]);
+    finish({ files: [], sdkDependent: false });
 
     expect(await (await first).json()).toEqual({ name, version, pending: true });
     const answer = await second;
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toMatchObject({ name, version, handle: `${name}@${version}` });
+    const { shared } = createBundleKeys({ name, version, versionSnackager: false });
+    expect(await answer.json()).toMatchObject({ name, version, handle: shared.handle });
     expect(buildPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates cached failures across colliding tilde subpaths and across SDK versions', async () => {
+    const { get, name, version } = fixtureApp();
+    const published = new Set<string>();
+    spyOnFetch().mockImplementation(async (input) => {
+      const url = String(input);
+      return new Response(null, {
+        status: [...published].some((handle) => url.includes(encodeURIComponent(handle)))
+          ? 200
+          : 403,
+      });
+    });
+    publishBundle.mockImplementation(async (_files: unknown, handle: string) => {
+      published.add(handle);
+    });
+
+    // A failure on `lib~index` must not affect `lib/index`
+    buildPackage.mockRejectedValueOnce(new UnbundleablePackageError('Missing lib~index'));
+    expect((await get(`/bundle/${name}/lib~index@${version}?platforms=ios`)).status).toBe(200);
+    expect((await get(`/bundle/${name}/lib~index@${version}?platforms=ios`)).status).toBe(422);
+
+    buildPackage.mockResolvedValueOnce({ files: [], sdkDependent: false });
+    expect((await get(`/bundle/${name}/lib/index@${version}?platforms=ios`)).status).toBe(200);
+    const realEntry = await get(`/bundle/${name}/lib/index@${version}?platforms=ios`);
+    expect(realEntry.status).toBe(200);
+    const { shared: realShared } = createBundleKeys({
+      name,
+      deep: 'lib/index',
+      version,
+      versionSnackager: false,
+    });
+    expect(await realEntry.json()).toMatchObject({
+      name: `${name}/lib/index`,
+      handle: realShared.handle,
+    });
+
+    // A failure on SDK 54 must not affect SDK 58, and an SDK-dependent build stays scoped to SDK 58
+    buildPackage.mockRejectedValueOnce(new UnbundleablePackageError('SDK 54 missing file'));
+    expect((await get(`/bundle/${name}@${version}?platforms=ios&sdkVersion=54.0.0`)).status).toBe(
+      200,
+    );
+    expect((await get(`/bundle/${name}@${version}?platforms=ios&sdkVersion=54.0.0`)).status).toBe(
+      422,
+    );
+
+    buildPackage.mockResolvedValueOnce({ files: [], sdkDependent: true });
+    expect((await get(`/bundle/${name}@${version}?platforms=ios&sdkVersion=58.0.0`)).status).toBe(
+      200,
+    );
+    const sdk58 = await get(`/bundle/${name}@${version}?platforms=ios&sdkVersion=58.0.0`);
+    const { scoped: sdk58Scoped } = createBundleKeys({
+      name,
+      version,
+      versionSnackager: false,
+      sdkVersion: '58.0.0',
+    });
+    expect(await sdk58.json()).toMatchObject({ name, handle: sdk58Scoped.handle });
   });
 
   it('stops waiting for a pending build at the deadline', async () => {
@@ -196,23 +256,24 @@ describeWithRedis('build status in Redis', () => {
     expect(remaining).toBeLessThanOrEqual(300);
   });
 
-  it('shares the pending lock across revisions but isolates failures by build inputs', async () => {
+  it('shares the pending lock across revisions and isolates failures by handle and platforms', async () => {
     const build = await startBuild(client, request);
     process.env.APP_VERSION = 'revision-2';
     expect(await isBuildPending(client, request.statusKey)).toBe(true);
     expect(await startBuild(client, request)).toBeNull();
     await finishBuild(client, build!, new UnbundleablePackageError('Invalid entry'));
+    expect(await isBuildPending(client, request.statusKey)).toBe(false);
     const retry = await startBuild(client, request);
     await finishBuild(client, retry!);
 
     process.env.APP_VERSION = 'revision-1';
-    for (const change of [{ sdkVersion: '56.0.0' }, { unavailable: ['ios'] }]) {
+    for (const change of [{ failureHandle: 'other-sdk-handle' }, { platforms: ['ios'] }]) {
       const other = await startBuild(client, { ...request, ...change });
       await finishBuild(client, other!);
     }
-    await expect(
-      startBuild(client, { ...request, unavailable: ['android', 'ios'] }),
-    ).rejects.toThrow('Invalid entry');
+    await expect(startBuild(client, { ...request, platforms: ['android', 'ios'] })).rejects.toThrow(
+      'Invalid entry',
+    );
     const rebuild = await startBuild(client, { ...request, rebuild: true });
     await finishBuild(client, rebuild!);
     const next = await startBuild(client, request);
@@ -249,9 +310,8 @@ describeWithRedis('build status in Redis', () => {
 describe('build status unit behavior with mocked Redis', () => {
   const baseRequest = {
     statusKey: 'test/build/fixture',
-    handle: 'fixture@1.0.0',
-    sdkVersion: '55.0.0',
-    unavailable: ['web', 'ios'],
+    failureHandle: 'fixture-sdk55@1.0.0',
+    platforms: ['web', 'ios'],
     rebuild: false,
   };
 
@@ -308,7 +368,7 @@ describe('build status unit behavior with mocked Redis', () => {
     const claimed = await startBuild(client, { ...baseRequest, rebuild: true });
     expect(claimed).toMatchObject({
       statusKey: baseRequest.statusKey,
-      failureKey: 'snackager/buildFailure/["revision-1","fixture@1.0.0","55.0.0",["ios","web"]]',
+      failureKey: 'snackager/buildFailure/["revision-1","fixture-sdk55@1.0.0",["ios","web"]]',
       appVersion: 'revision-1',
     });
     expect(send.mock.calls[0][1].slice(5)).toEqual([1800, '1', '1']);
