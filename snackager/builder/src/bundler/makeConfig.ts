@@ -213,7 +213,8 @@ export default ({
         // Mark both the `react-native-vector-icons` _and_ `@expo/vector-icons` as external, including any nested require
         // This allows us to mark `react-native-vector-icons/MaterialCommunityIcons` as external
         // Both these libraries have special hardcoded handling in the Snack runtime (in modules)
-        if (/react-native-vector-icons(\/.*)?/.test(request)) {
+        // The scoped `@react-native-vector-icons/*` packages have no such handling, so bundle their code
+        if (/^react-native-vector-icons(\/|$)/.test(request)) {
           return callback(undefined, 'commonjs ' + request);
         }
         if (/@expo\/vector-icons(\/.*)?/.test(request)) {
