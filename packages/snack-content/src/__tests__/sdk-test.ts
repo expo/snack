@@ -194,4 +194,16 @@ describe('standardizeDependencies', () => {
       },
     });
   });
+
+  it('deletes null dependencies', () => {
+    const deps = {
+      dep1: null,
+      dep2: '1.2.3',
+    };
+    expect(standardizeDependencies(deps)).toEqual({
+      dep2: {
+        version: '1.2.3',
+      },
+    });
+  });
 });

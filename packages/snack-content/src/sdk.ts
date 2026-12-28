@@ -91,7 +91,7 @@ export function standardizeDependencies(dependencies: any): SnackDependencies {
       result[name] = {
         version: dep,
       };
-    } else if (typeof dep === 'object') {
+    } else if (dep && typeof dep === 'object') {
       const peerDependencies = standardizePeerDependencies(dep.peerDependencies);
       if (dep.peerDependencies !== peerDependencies) {
         result = result === dependencies ? { ...dependencies } : result;
