@@ -118,6 +118,27 @@ describe(resolveContextFiles, () => {
       './components/ui/Textual.tsx': 'components/ui/Textual.tsx',
     });
   });
+
+  it('does not return files from sibling paths sharing the directory prefix', () => {
+    const files = ['app/index.tsx', 'appConfig.ts', 'apple/Button.tsx'];
+    expect(resolveContextFiles(requireContext('app'), files)).toEqual({
+      './index.tsx': 'app/index.tsx',
+    });
+  });
+
+  it('returns files from directories containing regex characters', () => {
+    const files = ['app/(tabs)/home.tsx', 'app/tabs/settings.tsx'];
+    expect(resolveContextFiles(requireContext('app/(tabs)'), files)).toEqual({
+      './home.tsx': 'app/(tabs)/home.tsx',
+    });
+  });
+
+  it('does not return nested files from the root when not recursive', () => {
+    const files = ['App.tsx', 'components/Button.tsx'];
+    expect(resolveContextFiles(requireContext('', false), files)).toEqual({
+      './App.tsx': 'App.tsx',
+    });
+  });
 });
 
 describe(createEmptyContextModuleTemplate, () => {
