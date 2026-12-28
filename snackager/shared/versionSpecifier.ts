@@ -12,6 +12,11 @@ export function isValidVersionSpecifier(version: unknown): boolean {
   return DIST_TAG_PATTERN.test(version) && !TARBALL_PATTERN.test(version);
 }
 
+// smolpm rejects embedded newlines in otherwise valid comparator sets
+export function normalizeVersionSpecifier(range: string): string {
+  return range.trim().replace(/\s+/g, ' ');
+}
+
 /** A dist-tag must start with a letter, and only contain letters, digits, `.`, `_`, or `-` */
 const DIST_TAG_PATTERN = /^[a-z][a-z0-9._-]*$/i;
 /** Specifiers ending with a tarball extension are treated as tarball paths by npm and yarn */

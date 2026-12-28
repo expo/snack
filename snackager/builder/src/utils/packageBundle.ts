@@ -6,18 +6,21 @@ import MemoryFS from 'memory-fs';
 import os from 'os';
 import path from 'path';
 import semver from 'semver';
-import { UnsupportedSpecifierError } from 'smolpm';
+import { PackageNotFoundError, UnsupportedSpecifierError } from 'smolpm';
 import validate from 'validate-npm-package-name';
 import webpack from 'webpack';
 import ResolverFactory from 'webpack/lib/ResolverFactory';
 
 import installDependencies, { type InstalledPackage } from './installDependencies';
-import { isValidVersionSpecifier } from '../../../shared/versionSpecifier';
+import {
+  isValidVersionSpecifier,
+  normalizeVersionSpecifier,
+} from '../../../shared/versionSpecifier';
 import { ModuleCompileError } from '../bundler/StopOnBuildFailurePlugin';
 import { isExternal } from '../../../shared/externals';
 import { getFirebaseBundle } from '../../../shared/firebase';
 import getResolverConfig, { getMainFields, useNativeExports } from '../bundler/getResolverConfig';
-import makeConfig from '../bundler/makeConfig';
+import makeConfig, { bareNodeBuiltins } from '../bundler/makeConfig';
 import { UnbundleablePackageError, UnsupportedVersionPackageError } from '../../../shared/errors';
 import logger from '../../../shared/logger';
 import { Package } from '../../../shared/types';
@@ -322,8 +325,19 @@ async function bundleWithRetries(
   const logMetadata = { pkg };
   const initialPlatforms = platforms;
   let installedDependencies: string[] = [];
-  let currentBase = base;
   let sdkDependent = false;
+
+  // Scope the result even when this SDK omits a version. Another SDK may supply it.
+  function sdkVersion(name: string): string | undefined {
+    sdkDependent = true;
+    if (nativeModules === null) {
+      throw new UnbundleablePackageError('The SDK version lookup failed. Retry the build.', {
+        retryable: true,
+      });
+    }
+    return nativeModules && Object.hasOwn(nativeModules, name) ? nativeModules[name] : undefined;
+  }
+
   for (let i = 0; i < 10; i++) {
     try {
       const files = await packageBundleUnsafe({
@@ -332,7 +346,7 @@ async function bundleWithRetries(
         deep,
         externals,
         platforms,
-        base: currentBase,
+        base: sdkDependent && scopedBase ? scopedBase : base,
         installed,
         noxcturnal,
         babelCacheDirectory,
@@ -348,6 +362,7 @@ async function bundleWithRetries(
       if (e instanceof ModuleCompileError) {
         throw e;
       }
+      const inferredBuiltins = new Set<string>();
       try {
         // A lot of packages have a missing peerDep.
         // For example 'react-native-responsive-grid@0.32.4' has a dependency
@@ -394,7 +409,7 @@ async function bundleWithRetries(
           );
 
           if (missingPackages.length) {
-            const missingDependencies: { [key: string]: string } = {};
+            const missingDependencies: Record<string, string> = {};
             externals = [...externals];
             for (const packageName of missingPackages) {
               // Install all missing packages that either require the source-code
@@ -403,31 +418,24 @@ async function bundleWithRetries(
                 packageUsesSources[packageName] ||
                 (!externals.includes(packageName) && !isExternal(packageName))
               ) {
-                if (readsSdkVersions(pkg, externalDependencies, packageName)) {
-                  sdkDependent = true;
-                  if (scopedBase) {
-                    currentBase = scopedBase;
-                  }
-                  if (nativeModules === null) {
-                    throw new Error('The SDK version lookup failed. Retry the build.', {
-                      cause: e,
-                    });
-                  }
-                }
                 const version = resolveMissingDependencyVersion(
                   pkg,
                   externalDependencies,
-                  nativeModules,
+                  sdkVersion,
                   packageName,
                 );
 
-                if (version === '*') {
+                if (version === null) {
+                  // A trailing slash, as in "buffer/", explicitly requests an npm package
+                  if (!packageUsesSources[packageName] && bareNodeBuiltins.has(packageName)) {
+                    inferredBuiltins.add(packageName);
+                  }
                   logger.warn(
                     logMetadata,
                     `Dependency found on "${packageName}" that is required for bundling, but its version is not defined in package.json. Using "*" instead.`,
                   );
                 }
-                missingDependencies[packageName] = version;
+                missingDependencies[packageName] = version ?? '*';
               }
 
               // Update the externals for the webpack bundler
@@ -484,8 +492,18 @@ async function bundleWithRetries(
           ) {
             throw err;
           }
+          // Give npm shims a chance to resolve. A missing declared package may still be propagating.
+          if (err instanceof PackageNotFoundError && inferredBuiltins.has(err.packageName)) {
+            throw new UnbundleablePackageError(
+              `Snack cannot bundle "${pkg.name}" because it imports the Node.js built-in "${err.packageName}". Use a package that supports React Native or the web.`,
+              { cause: err },
+            );
+          }
           // Preserve the 422 response, but retry failed SDK lookups and dependency installs sooner
-          throw new UnbundleablePackageError(err.message, { cause: err, retryable: true });
+          throw new UnbundleablePackageError(err.message, {
+            cause: err,
+            retryable: true,
+          });
         }
       }
     }
@@ -497,30 +515,26 @@ async function bundleWithRetries(
   throw new UnbundleablePackageError('Bundling failed, too many cycles');
 }
 
-// Return whether resolving a missing dependency consults the SDK's native module versions
-function readsSdkVersions(
-  pkg: Package,
-  externalDependencies: { [key: string]: string | null },
-  packageName: string,
-): boolean {
-  return (
-    !pkg.dependencies?.[packageName] &&
-    (packageName === 'react-native' ||
-      !(externalDependencies[packageName] || pkg.devDependencies?.[packageName]))
-  );
-}
-
 function resolveMissingDependencyVersion(
   pkg: Package,
   externalDependencies: { [key: string]: string | null },
-  nativeModules: Record<string, string> | null | undefined,
+  sdkVersion: (name: string) => string | undefined,
   packageName: string,
-): string {
-  if (pkg.dependencies?.[packageName]) {
-    return pkg.dependencies[packageName];
+): string | null {
+  // Optional dependencies override regular dependencies. An empty range also declares a package.
+  const declared = pkg.optionalDependencies?.[packageName] ?? pkg.dependencies?.[packageName];
+  if (declared !== undefined) {
+    return declared;
+  }
+  if (packageName === 'react-dom') {
+    // React DOM's renderer checks for the exact React version that the runtime provides
+    const renderer = sdkVersion(packageName);
+    if (renderer) {
+      return renderer;
+    }
   }
   if (packageName === 'react-native') {
-    const sdkReactNative = nativeModules?.['react-native'];
+    const sdkReactNative = sdkVersion(packageName);
     if (sdkReactNative && semver.gte(semver.minVersion(sdkReactNative)!, '0.81.0')) {
       // Match the React Native that the app runs. SDK 53 and older are left out because
       // `processColor` in their versions does not build for web, and smolpm cannot install
@@ -528,11 +542,13 @@ function resolveMissingDependencyVersion(
       return sdkReactNative;
     }
   }
-  if (externalDependencies[packageName]) {
-    return externalDependencies[packageName]!;
+  // A peer suggestion can name a range boundary that was never published
+  const external = externalDependencies[packageName];
+  if (external != null) {
+    return normalizeVersionSpecifier(pkg.peerDependencies?.[packageName] ?? external);
   }
-  if (pkg.devDependencies?.[packageName]) {
-    const version = pkg.devDependencies[packageName];
+  const version = pkg.devDependencies?.[packageName];
+  if (version !== undefined) {
     if (!isValidVersionSpecifier(version)) {
       throw new UnsupportedVersionPackageError(
         `Snack does not support non-semver version references, found: "${packageName}" = "${version}".`,
@@ -540,9 +556,7 @@ function resolveMissingDependencyVersion(
     }
     return version;
   }
-  return nativeModules && Object.hasOwn(nativeModules, packageName)
-    ? nativeModules[packageName]
-    : '*';
+  return sdkVersion(packageName) ?? null;
 }
 
 function resolveEntry(

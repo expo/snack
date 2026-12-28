@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import fs from 'fs';
 import process from 'node:process';
+import { PackageNotFoundError } from 'smolpm';
 import webpack from 'webpack';
 
 import { FixturePackage, runBundle } from './helpers/fixturePackage';
@@ -426,8 +427,11 @@ it.each(['The compiler failed', ''])(
 );
 
 it('installs each missing dependency at the version the package or SDK declares', async () => {
+  const clerkRange = '^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0';
   const requests = [
     'from-dependencies',
+    'react-dom/client',
+    'multiline/lib',
     'listed-external/lib',
     'from-dev-dependencies',
     '@scope/from-sdk/lib',
@@ -449,10 +453,21 @@ it('installs each missing dependency at the version the package or SDK declares'
         name: 'fixture',
         version: '1.0.0',
         dependencies: { 'from-dependencies': '^1.0.0' },
-        devDependencies: { 'from-dependencies': '^9.0.0', 'from-dev-dependencies': '^2.0.0' },
+        peerDependencies: { 'react-dom': clerkRange, multiline: '>=2\n<4' },
+        devDependencies: {
+          'from-dependencies': '^9.0.0',
+          'from-dev-dependencies': '^2.0.0',
+        },
       },
-      externalDependencies: { 'listed-external': '3.0.0' },
-      nativeModules: { '@scope/from-sdk': '4.0.0', 'from-dev-dependencies': '9.0.0' },
+      externalDependencies: {
+        'listed-external': '3.0.0',
+        multiline: '>=2 <4',
+        'react-dom': '19.3.0-0',
+      },
+      nativeModules: {
+        '@scope/from-sdk': '4.0.0',
+        'from-dev-dependencies': '9.0.0',
+      },
     }),
   );
   expect(sdkDependent).toBe(true);
@@ -460,6 +475,8 @@ it('installs each missing dependency at the version the package or SDK declares'
   expect(installDependencies.mock.calls[0][2]).toEqual({
     'from-dependencies': '^1.0.0',
     'listed-external': '3.0.0',
+    multiline: '>=2 <4',
+    'react-dom': clerkRange,
     'from-dev-dependencies': '^2.0.0',
     '@scope/from-sdk': '4.0.0',
     'Legacy-Name': '*',
@@ -468,6 +485,28 @@ it('installs each missing dependency at the version the package or SDK declares'
   expect(runBundle(files.web['bundle.js']).fixture).toEqual(
     requests.map((name) => `installed ${name}`),
   );
+});
+
+it('bundles React DOM subpaths with the renderer that matches the SDK runtime', async () => {
+  fixture.write('index.js', 'module.exports = require("react-dom/client");');
+  installDependencies.mockImplementationOnce(() => {
+    fixture.write('node_modules/react-dom/client.js', 'module.exports = {};');
+  });
+  const { sdkDependent } = await packageBundleWithScope(
+    fixture.bundleOptions({
+      pkg: {
+        name: 'fixture',
+        version: '1.0.0',
+        peerDependencies: { 'react-dom': '^18 || ~19.3.0-0' },
+      },
+      externalDependencies: { 'react-dom': '19.3.0-0' },
+      nativeModules: { 'react-dom': '19.1.0' },
+    }),
+  );
+  expect(installDependencies.mock.calls[0][2]).toEqual({
+    'react-dom': '19.1.0',
+  });
+  expect(sdkDependent).toBe(true);
 });
 
 it.each([
@@ -634,6 +673,46 @@ it.each(['_private', '@scope'])('fails on the invalid package name in %s', async
     retryable: false,
   });
   expect(installDependencies).not.toHaveBeenCalled();
+});
+
+it.each([
+  { name: 'worker_threads', retryable: false },
+  { name: 'buffer', request: 'buffer/', retryable: true },
+  { name: 'ws', retryable: true },
+  { name: 'test', retryable: true },
+  { name: 'widget', retryable: true },
+])(
+  'classifies a missing npm package for an undeclared import of $name',
+  async ({ name, request, retryable }) => {
+    fixture.write('index.js', `require("${request ?? name}");`);
+    installDependencies.mockRejectedValueOnce(new PackageNotFoundError(name));
+    await expect(packageBundle(fixture.bundleOptions())).rejects.toMatchObject({
+      name: 'UnbundleablePackageError',
+      message: retryable
+        ? `Package not found: ${name}`
+        : expect.stringContaining('Node.js built-in "worker_threads"'),
+      retryable,
+    });
+  },
+);
+
+it.each([
+  { section: 'dependencies', spec: '*' },
+  { section: 'dependencies', spec: '' },
+  { section: 'optionalDependencies', spec: '^1.0.0' },
+  { section: 'devDependencies', spec: '' },
+])('retries a missing npm shim declared in $section as "$spec"', async ({ section, spec }) => {
+  fixture.write('index.js', 'require("buffer");');
+  installDependencies.mockRejectedValueOnce(new PackageNotFoundError('buffer'));
+  const pkg = {
+    name: 'fixture',
+    version: '1.0.0',
+    [section]: { buffer: spec },
+  };
+  await expect(packageBundle(fixture.bundleOptions({ pkg }))).rejects.toMatchObject({
+    message: 'Package not found: buffer',
+    retryable: true,
+  });
 });
 
 it('fails when an installed dependency still cannot be resolved', async () => {
