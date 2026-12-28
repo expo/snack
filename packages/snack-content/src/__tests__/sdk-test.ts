@@ -39,6 +39,12 @@ describe('isModulePreloaded', () => {
     expect(isModulePreloaded('expo-asset', oldestSdkVersion)).toBe(true);
   });
 
+  it('returns true for react-native-worklets since SDK 54', () => {
+    expect(isModulePreloaded('react-native-worklets', '53.0.0')).toBe(false);
+    expect(isModulePreloaded('react-native-worklets', '54.0.0')).toBe(true);
+    expect(isModulePreloaded('react-native-worklets', newestSdkVersion)).toBe(true);
+  });
+
   it('returns false when internalOnly is true', () => {
     expect(isModulePreloaded('expo-asset', oldestSdkVersion, true)).toBe(false);
   });
