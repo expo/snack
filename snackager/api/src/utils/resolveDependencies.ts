@@ -4,7 +4,10 @@ import { UnsupportedVersionPackageError } from '../../../shared/errors';
 import { isExternal } from '../../../shared/externals';
 import { getFirebaseBundle } from '../../../shared/firebase';
 import { Package } from '../../../shared/types';
-import { isValidVersionSpecifier } from '../../../shared/versionSpecifier';
+import {
+  isValidVersionSpecifier,
+  normalizeVersionSpecifier,
+} from '../../../shared/versionSpecifier';
 
 export { isValidVersionSpecifier };
 
@@ -82,13 +85,13 @@ export default function resolveDependencies(
 }
 
 /**
- * Suggests a version for a missing peer and tells the bundler what to install when it needs
- * the peer's sources. A lone lower bound in the last alternative becomes a caret range,
+ * Suggests a version to the client for a missing peer. The builder has the original range.
+ * A lone lower bound in the last alternative becomes a caret range,
  * so `>4.0.0` gives `^4.0.0`. Otherwise, pin the version named by the final operand if the
  * declaration accepts it, as in `^18.2.0`. Leave ranges such as `>=2 <4` or `13.x` to the resolver.
  */
 export function peerDependencyVersion(range: string): string {
-  const alternative = range.split('||').pop()!.trim().replace(/\s+/g, ' ');
+  const alternative = normalizeVersionSpecifier(range.split('||').pop()!);
   const normalized = semver.validRange(alternative);
   // Answer a dist-tag, such as `latest`, as itself
   if (normalized === null) {

@@ -1,5 +1,5 @@
 import type { Writable } from 'node:stream';
-import { createRegistry, type Pkg } from 'smolpm';
+import { createRegistry, PackageNotFoundError, type Pkg } from 'smolpm';
 
 import { classifyInstallFailure } from './installFailure';
 import { describeFailure, type Frame, maxJobBytes, MiB, writeFrame } from '../../shared/protocol';
@@ -69,11 +69,13 @@ export async function* serveRegistry(
       await writeFrame(stdin, { type: 'end', id });
     } catch (e) {
       if (!replies.aborted && !stdin.destroyed) {
-        // Classify here, since the bundler sees only the reply's error name. Ignore a failed write:
-        // the bundler has stopped reading, and its own result decides the build.
-        await writeFrame(stdin, { ...describeFailure(classifyInstallFailure(e)), id }).catch(
-          () => {},
-        );
+        // The bundler knows whether it inferred the missing package from an import
+        const failure = describeFailure(classifyInstallFailure(e));
+        if (e instanceof PackageNotFoundError) {
+          failure.packageName = e.packageName;
+        }
+        // Ignore a failed write when the bundler has stopped reading and its own result decides the build
+        await writeFrame(stdin, { ...failure, id }).catch(() => {});
       }
     }
   }

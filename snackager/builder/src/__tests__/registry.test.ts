@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, mock } from 'bun:test';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { InvalidPackageNameError, type Registry } from 'smolpm';
+import { InvalidPackageNameError, PackageNotFoundError, type Registry } from 'smolpm';
 
 import { mockRegistry } from '../utils/__tests__/helpers/mockRegistry';
 import { spyOnFetch } from '../../../shared/__tests__/helpers/spyOnFetch';
@@ -50,6 +50,19 @@ it('refuses package metadata over 1 MiB', async () => {
     output: [],
     replies: [failure(1, 'Error', 'Package metadata exceeds 1 MiB.')],
   });
+});
+
+it('identifies the package that the registry could not find', async () => {
+  lookUp = async (name) => {
+    throw new PackageNotFoundError(name);
+  };
+  const bundler = connect();
+  bundler.send({ type: 'pkg', id: 1, name: 'worker_threads', spec: '*' });
+  expect((await bundler.next()).header).toMatchObject({
+    name: 'PackageNotFoundError',
+    packageName: 'worker_threads',
+  });
+  await bundler.end();
 });
 
 it('marks an invalid package name as a non-retryable package error', async () => {

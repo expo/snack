@@ -3,6 +3,7 @@ import process from 'node:process';
 import { PassThrough, Writable } from 'node:stream';
 import {
   InvalidPackageNameError,
+  PackageNotFoundError,
   UnsupportedSpecifierError,
   type Pkg,
   type Registry,
@@ -168,6 +169,26 @@ it('rejects names that smolpm rejects without asking the supervisor', async () =
     { status: 'rejected', reason: expect.any(InvalidPackageNameError) },
     { status: 'rejected', reason: new Error('Not found') },
   ]);
+});
+
+it('preserves the missing package name from a registry lookup', async () => {
+  let failure: unknown;
+  runBuild.mockImplementation(async (_job, registry) => {
+    failure = await registry.pkg('worker_threads', '*').catch((e) => e);
+    return { files: [], sdkDependent: false };
+  });
+  const bundler = start();
+  await bundler.send({ type: 'job' }, Buffer.from(JSON.stringify(job)));
+  const { id } = await bundler.next();
+  await bundler.send({
+    type: 'error',
+    id,
+    name: 'PackageNotFoundError',
+    packageName: 'worker_threads',
+  });
+  await bundler.finish();
+  expect(failure).toBeInstanceOf(PackageNotFoundError);
+  expect(failure).toMatchObject({ packageName: 'worker_threads' });
 });
 
 it('passes a failed lookup to the build and asks again for the same range', async () => {

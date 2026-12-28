@@ -1,6 +1,7 @@
 import process from 'node:process';
 import {
   InvalidPackageNameError,
+  PackageNotFoundError,
   UnsupportedSpecifierError,
   type Pkg,
   type Registry,
@@ -95,6 +96,11 @@ async function main(): Promise<void> {
         pending.delete(id);
         if (header.type === 'end') {
           stream.close();
+        } else if (
+          header.name === 'PackageNotFoundError' &&
+          typeof header.packageName === 'string'
+        ) {
+          stream.error(new PackageNotFoundError(header.packageName));
         } else {
           stream.error(buildError(header));
         }

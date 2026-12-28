@@ -1,3 +1,4 @@
+import type { TransformOptions } from '@babel/core';
 import fs from 'fs';
 import uniq from 'lodash/uniq';
 import { builtinModules } from 'node:module';
@@ -138,6 +139,7 @@ export default ({
               cacheCompression: false,
               babelrc: false,
               configFile: false,
+              wrapPluginVisitorMethod: skipExportGetterNames,
               presets: [
                 require.resolve('@babel/preset-typescript'),
                 [
@@ -227,6 +229,33 @@ export default ({
   };
 };
 
+// Naming the arrow in `{ x: () => x }` would shadow x. Babel renames the outer binding
+// across its entire scope for each such getter, making generated export tables quadratic.
+const skipExportGetterNames: NonNullable<TransformOptions['wrapPluginVisitorMethod']> = (
+  plugin,
+  _phase,
+  visit,
+) => {
+  if (plugin !== 'transform-function-name') {
+    return visit;
+  }
+  return (path, state): void => {
+    const { node } = path;
+    if (
+      node.type === 'ObjectProperty' &&
+      !node.computed &&
+      node.key.type === 'Identifier' &&
+      node.value.type === 'ArrowFunctionExpression' &&
+      node.value.params.length === 0 &&
+      node.value.body.type === 'Identifier' &&
+      node.key.name === node.value.body.name
+    ) {
+      return;
+    }
+    visit(path, state);
+  };
+};
+
 function resolveNativeExports(compiler: webpack.Compiler): void {
   compiler.hooks.normalModuleFactory.tap('resolveNativeExports', (factory) => {
     factory.hooks.beforeResolve.tap('resolveNativeExports', (data) => {
@@ -238,12 +267,14 @@ function resolveNativeExports(compiler: webpack.Compiler): void {
   });
 }
 
-// Exclude Bun's extra modules. Of the Node built-ins that require the node: prefix,
-// Bun 1.5 lists only node:sqlite in builtinModules.
+// Exclude Bun's extra modules and built-ins that require the node: prefix
+export const bareNodeBuiltins = new Set(
+  builtinModules.filter((name) => !name.includes(':') && !['bun', 'undici', 'ws'].includes(name)),
+);
+
+// Bun 1.5 lists only node:sqlite among the prefix-only built-ins
 const nodeBuiltins = new Set([
-  ...builtinModules
-    .filter((name) => !name.startsWith('bun:') && !['bun', 'undici', 'ws'].includes(name))
-    .map((name) => (name.startsWith('node:') ? name : `node:${name}`)),
+  ...Array.from(bareNodeBuiltins, (name) => `node:${name}`),
   'node:sea',
   'node:sqlite',
   'node:test',

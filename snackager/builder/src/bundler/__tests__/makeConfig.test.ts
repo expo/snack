@@ -1,3 +1,4 @@
+import { transformSync } from '@babel/core';
 import { expect, it } from 'bun:test';
 
 import makeConfig from '../makeConfig';
@@ -24,8 +25,22 @@ it.each([false, true])(
   },
 );
 
-function externalsFunction(expoRouterPlugin: boolean): (request?: string) => Promise<unknown> {
-  const { externals } = makeConfig({
+it('leaves the outer binding of an export getter in place when naming functions', () => {
+  const rule = config(false).module!.rules![1] as {
+    use: { options: Record<string, unknown> };
+  };
+  const { cacheDirectory, cacheCompression, ...options } = rule.use.options;
+  const result = transformSync(
+    'let live = 1; module.exports = { live: () => live, alias: () => live, id: (id) => id }; live++;',
+    { ...options, filename: 'index.js', compact: true },
+  );
+  expect(result?.code).toContain('live:function(){return live;}');
+  expect(result?.code).toContain('alias:function alias(){return live;}');
+  expect(result?.code).toContain('id:function id(');
+});
+
+function config(expoRouterPlugin: boolean): ReturnType<typeof makeConfig> {
+  return makeConfig({
     root: __dirname,
     entry: './index.js',
     platform: 'ios',
@@ -34,6 +49,10 @@ function externalsFunction(expoRouterPlugin: boolean): (request?: string) => Pro
     assets: { path: '/ios/assets', publicPath: '/assets' },
     expoRouterPlugin,
   });
+}
+
+function externalsFunction(expoRouterPlugin: boolean): (request?: string) => Promise<unknown> {
+  const { externals } = config(expoRouterPlugin);
   const external = Array.isArray(externals) && externals.find((item) => typeof item === 'function');
   if (!external) {
     throw new Error('Expected the webpack configuration to include an externals function.');
