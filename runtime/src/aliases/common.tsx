@@ -37,6 +37,8 @@ const aliases: { [key: string]: any } = {
   'expo-status-bar': require('expo-status-bar'),
   'expo-video': require('expo-video'),
   '@shopify/react-native-skia': require('@shopify/react-native-skia'),
+  // New name of `@shopify/react-native-skia`. Expo Go for SDK 58 has the native code of the old package.
+  'react-native-skia': require('@shopify/react-native-skia'),
 
   // Common packages that are included for easy of use
   'prop-types': require('prop-types'),
@@ -49,7 +51,8 @@ const aliases: { [key: string]: any } = {
   'react-native-reanimated': require('react-native-reanimated'),
   'react-native-worklets': require('react-native-worklets'),
 
-  // Used by @shopify/react-native-skia, on web only
+  // Used by react-native-skia and its old name, on web only
+  'react-native-skia/lib/module/web': SkiaWeb,
   '@shopify/react-native-skia/lib/module/web': SkiaWeb,
 
   // Only works when vendored into the runtime (expo-router@1.5.3)

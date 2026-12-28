@@ -19,7 +19,8 @@ export const allPlatformModules: SnackConfig['modules'] = {
 
   // Snack Runtime vendored modules
   AssetRegistry, // Needed for loading assets from packages bundled by snackager
-  '@shopify/react-native-skia/lib/module/web': SkiaWeb, // Used by @shopify/react-native-skia, defined here for types, but used on web only
+  'react-native-skia/lib/module/web': SkiaWeb, // Used by react-native-skia, defined here for types, but used on web only
+  '@shopify/react-native-skia/lib/module/web': SkiaWeb, // Old name of react-native-skia
   'react-native-gesture-handler': require('react-native-gesture-handler'),
   'react-native-reanimated': require('react-native-reanimated'),
   'react-native-safe-area-context': require('react-native-safe-area-context'),

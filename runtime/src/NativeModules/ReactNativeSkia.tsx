@@ -1,4 +1,4 @@
-// This file enables `@shopify/react-native-skia` web support
+// This file enables web support for `react-native-skia` (old name: `@shopify/react-native-skia`)
 // It's a Snack-specific version of:
 // https://github.com/Shopify/react-native-skia/blob/main/package/src/web/WithSkiaWeb.tsx
 import React, { Suspense } from 'react';

@@ -45,7 +45,8 @@ const aliases: { [key: string]: any } = {
   'react-native-reanimated': require('react-native-reanimated'),
   'react-native-worklets': require('react-native-worklets'),
 
-  // Used by @shopify/react-native-skia, on web only
+  // Used by react-native-skia and its old name, on web only
+  'react-native-skia/lib/module/web': SkiaWeb,
   '@shopify/react-native-skia/lib/module/web': SkiaWeb,
 };
 

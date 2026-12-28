@@ -4,9 +4,16 @@ export const vendoredTypes: Record<string, string> = {
   // See: https://github.com/DefinitelyTyped/DefinitelyTyped/blob/d7b179c7a9a4aa4ff13f0608606ae10a94349014/types/react/jsx-runtime.d.ts#L2
   ...makeModuleType('react/jsx-runtime', `import 'react';`),
   // See: /runtime/src/NativeModules/ReactNativeSkia.tsx
-  ...makeModuleType(
-    '@shopify/react-native-skia/lib/module/web',
-    `declare module "@shopify/react-native-skia/lib/module/web" {
+  ...makeSkiaWebType('react-native-skia/lib/module/web'),
+  // Old name of react-native-skia
+  ...makeSkiaWebType('@shopify/react-native-skia/lib/module/web'),
+};
+
+/** Declare the Snack-specific web entry point of React Native Skia. */
+function makeSkiaWebType(importName: string): Record<string, string> {
+  return makeModuleType(
+    importName,
+    `declare module "${importName}" {
       import React, { Suspense } from 'react';
       interface CanvasKitInitOptions {
         /**
@@ -49,8 +56,8 @@ export const vendoredTypes: Record<string, string> = {
        */
        export function LoadSkiaWeb(options?: CanvasKitInitOptions): Promise<void>;
     }`
-  ),
-};
+  );
+}
 
 /**
  * Create a declaration file for a specific import path.
