@@ -16,6 +16,7 @@ import { URL } from 'url';
 import * as EmbeddedSnackScript from './EmbeddedSnackScript';
 import Document from './pages/Document';
 import getSplitTests from './utils/getSplitTests';
+import { proxyWebPlayer } from './utils/proxyWebPlayer';
 import { getAuthStorageKey } from '../client/auth/config';
 import PreferencesProvider from '../client/components/Preferences/PreferencesProvider';
 import ClientRouter from '../client/components/Router';
@@ -226,49 +227,7 @@ export default function routes() {
       return;
     }
 
-    const headers = { ...ctx.request.headers };
-    delete headers.cookie;
-    delete headers.host;
-
-    try {
-      const response = await fetch(url.toString(), {
-        headers,
-        method: ctx.request.method,
-      });
-
-      response.headers.forEach((value, name) => {
-        switch (name) {
-          case 'transfer-encoding':
-            // Piping the stream automatically sets `transfer-encoding`
-            // Setting it twice breaks the stream.
-            break;
-          case 'content-encoding':
-            // node-fetch decodes the stream
-            break;
-          default:
-            ctx.set(name, value);
-            break;
-        }
-      });
-
-      const stream = response.body;
-      stream.on('error', () => {
-        // Unhandled stream errors cause the app to crash.
-        // Intercept it, but there is no need to log it
-        // as this is already done in `app.on('error')`
-      });
-      ctx.body = stream;
-      ctx.status = response.status;
-    } catch (e) {
-      if (isLocalhost && e.message.includes('ECONNREFUSED')) {
-        ctx.body =
-          'Local web-player is not running.\n\nStart it using "expo start" from the "snack/runtime" directory.';
-        ctx.status = 200;
-        return;
-      }
-      console.log(e);
-      ctx.throw(e);
-    }
+    await proxyWebPlayer(ctx, url, isLocalhost);
   });
 
   router.get('/embedded/@:username/:projectName+', render);

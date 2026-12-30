@@ -14,9 +14,16 @@ spec:
   template:
     spec:
       restartPolicy: Always
+      # Allow 60 s for GCLB endpoint removal and draining, and 5 s for Node shutdown.
+      terminationGracePeriodSeconds: 65
       containers:
         - name: snack
           image: us-central1-docker.pkg.dev/exponentjs/snack/snack:SetBySkaffold
+          # See: https://cloud.google.com/kubernetes-engine/docs/troubleshooting/load-balancing#500-series-errors
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "60"]
           envFrom:
           - configMapRef:
               name: snack
