@@ -14,6 +14,7 @@ import { createBundleKeys, type BundleKey } from './bundleKey';
 import { nativeModules } from './nativeModules';
 import { publishBundle } from './publishBundle';
 import reportError from './reportError';
+import { trackShutdownWork } from './shutdownWork';
 import config from '../config';
 import { isPackageError } from '../../../shared/errors';
 import type { RedisClient } from '../external/redis';
@@ -174,13 +175,15 @@ export default async function fetchBundle(options: Options): Promise<BundleRespo
     return waitForOtherBuild();
   }
 
-  const building = runBuildAsync(options, {
-    build,
-    fullName,
-    shared,
-    scoped,
-    logMetadata,
-  });
+  const building = trackShutdownWork(
+    runBuildAsync(options, {
+      build,
+      fullName,
+      shared,
+      scoped,
+      logMetadata,
+    }),
+  );
   await waitAtMost(building, Math.max(0, answerBy - performance.now()), (e) =>
     logger.error({ ...logMetadata, error: e }, 'could not record the build result'),
   );

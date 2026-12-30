@@ -31,9 +31,8 @@ spec:
               app: snackager
           matchLabelKeys:
             - pod-template-hash
-      # SIGKILL deadline. Must be >= preStop (90s) + app shutdown time.
-      # There is no graceful shutdown handler yet so the extra 30s is just margin;
-      # increase this if one is added that takes more than 30s.
+      # The 90-second preStop leaves about 30 seconds for the API to finish work and flush Sentry
+      # before SIGKILL.
       terminationGracePeriodSeconds: 120
       serviceAccountName: snackager
       restartPolicy: Always

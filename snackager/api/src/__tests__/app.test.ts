@@ -190,3 +190,20 @@ it('starts Bun.serve on the configured port with routes and idleTimeout disabled
   });
   expect(info).toHaveBeenCalledWith({ port }, 'ready');
 });
+
+it('sets Connection: close only for unframed GET, HEAD, and OPTIONS requests', async () => {
+  for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+    const response = await request('/status', { method });
+    expect(response.headers.get('connection')).toBe('close');
+  }
+
+  expect((await request('/status', { method: 'POST' })).headers.get('connection')).toBeNull();
+  expect(
+    (await request('/status', { headers: { 'Content-Length': '10' } })).headers.get('connection'),
+  ).toBeNull();
+  expect(
+    (await request('/status', { headers: { 'Transfer-Encoding': 'chunked' } })).headers.get(
+      'connection',
+    ),
+  ).toBeNull();
+});
