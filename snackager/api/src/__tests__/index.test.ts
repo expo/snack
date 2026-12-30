@@ -8,8 +8,10 @@ import { Readable } from 'node:stream';
 
 import { runProgram } from '../../../shared/__tests__/helpers/runProgram';
 import logger, { setLogFormat } from '../../../shared/logger';
+import { trackShutdownWork } from '../utils/shutdownWork';
 
 const startApp = mock();
+const closeSentry = mock(async () => true);
 const initWithoutDefaultIntegrations = mock();
 const uncaughtExceptionIntegration = { name: 'OnUncaughtException' };
 const onUncaughtExceptionIntegration = mock(() => uncaughtExceptionIntegration);
@@ -17,10 +19,11 @@ const config: { sentry?: { dsn: string; environment: string } } = {};
 mock.module('../app', () => ({ default: () => ({ start: startApp }) }));
 mock.module('../config', () => ({ default: config }));
 mock.module('@sentry/bun', () => ({
+  close: closeSentry,
   initWithoutDefaultIntegrations,
   onUncaughtExceptionIntegration,
 }));
-const { start }: typeof import('../index') = require('../index');
+const { registerShutdownHandlers, start }: typeof import('../index') = require('../index');
 
 const { log, error, warn } = console;
 
@@ -28,6 +31,7 @@ beforeEach(() => {
   process.env = { ...process.env, NODE_ENV: 'test', APP_VERSION: 'revision-1' };
   delete config.sentry;
   startApp.mockReset();
+  closeSentry.mockClear();
   initWithoutDefaultIntegrations.mockReset();
   onUncaughtExceptionIntegration.mockClear();
 });
@@ -107,13 +111,104 @@ it('starts the server when run as the program', async () => {
     throw new Error(`The server exited before logging readiness. Stderr: ${await errors}`);
   } finally {
     program.kill('SIGTERM');
-    await program.exited;
+    const exitCode = await program.exited;
     for (const socket of sockets) {
       socket.destroy();
     }
     redis.close();
+    expect(exitCode).toBe(0);
   }
 }, 10_000);
+
+it('drains HTTP, active bundle work, and Sentry in order and survives repeated signals', async () => {
+  const steps: string[] = [];
+  const stopStarted = Promise.withResolvers<void>();
+  const releaseStop = Promise.withResolvers<void>();
+  const releaseInitialWork = Promise.withResolvers<void>();
+  const releaseFollowUpWork = Promise.withResolvers<void>();
+  const sentryStarted = Promise.withResolvers<void>();
+  const releaseSentry = Promise.withResolvers<void>();
+
+  trackShutdownWork(
+    releaseInitialWork.promise.then(() => {
+      steps.push('work-1-done');
+      // Register follow-up work (like `runBuildAsync` started during `startBuild`) while draining
+      trackShutdownWork(
+        releaseFollowUpWork.promise.then(() => {
+          steps.push('work-2-done');
+        }),
+      );
+    }),
+  );
+
+  const stop = mock(async () => {
+    stopStarted.resolve();
+    await releaseStop.promise;
+    steps.push('stop-done');
+  });
+  closeSentry.mockImplementation(async () => {
+    steps.push('sentry-start');
+    sentryStarted.resolve();
+    await releaseSentry.promise;
+    steps.push('sentry-done');
+    return true;
+  });
+  const exited = Promise.withResolvers<number>();
+  const exit = mock((code: number) => {
+    steps.push(`exit:${code}`);
+    exited.resolve(code);
+  });
+  const unregister = registerShutdownHandlers(() => ({ stop }), exit);
+  try {
+    process.emit('SIGTERM', 'SIGTERM');
+    await stopStarted.promise;
+    process.emit('SIGTERM', 'SIGTERM');
+    process.emit('SIGINT', 'SIGINT');
+
+    releaseStop.resolve();
+    await Promise.resolve();
+    expect(closeSentry).not.toHaveBeenCalled();
+
+    releaseInitialWork.resolve();
+    await Promise.resolve();
+    expect(closeSentry).not.toHaveBeenCalled();
+
+    releaseFollowUpWork.resolve();
+    await sentryStarted.promise;
+    expect(exit).not.toHaveBeenCalled();
+
+    releaseSentry.resolve();
+    expect(await exited.promise).toBe(0);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledWith(false);
+    expect(closeSentry).toHaveBeenCalledTimes(1);
+    expect(closeSentry).toHaveBeenCalledWith(2_000);
+    expect(steps).toEqual([
+      'stop-done',
+      'work-1-done',
+      'work-2-done',
+      'sentry-start',
+      'sentry-done',
+      'exit:0',
+    ]);
+  } finally {
+    unregister();
+    closeSentry.mockImplementation(async () => true);
+  }
+});
+
+it('flushes Sentry and exits when signaled before the server is assigned', async () => {
+  const exited = Promise.withResolvers<number>();
+  const exit = mock((code: number) => exited.resolve(code));
+  const unregister = registerShutdownHandlers(() => null, exit);
+  try {
+    process.emit('SIGINT', 'SIGINT');
+    expect(await exited.promise).toBe(0);
+    expect(closeSentry).toHaveBeenCalledWith(2_000);
+  } finally {
+    unregister();
+  }
+});
 
 it('installs only OnUncaughtException and reports fatal rejections to a local Sentry receiver', async () => {
   const received: { level?: string; environment?: string; release?: string; value?: string }[] = [];

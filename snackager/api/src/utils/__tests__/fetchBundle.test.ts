@@ -15,6 +15,7 @@ import logger from '../../../../shared/logger';
 import type { RedisClient } from '../../external/redis';
 import * as buildStatus from '../buildStatus';
 import { createBundleKeys } from '../bundleKey';
+import { waitForShutdownWork } from '../shutdownWork';
 
 const buildPackage = mock();
 const publishBundle = mock();
@@ -691,6 +692,26 @@ describe('the build a request starts', () => {
     recordFailure = new Error('Redis unavailable');
     built.resolve({ files: [], sdkDependent: false });
     expect(await lateFailure.promise).toMatchObject({ error: recordFailure });
+  });
+
+  it('tracks a deferred build until its result is recorded so shutdown can wait for it', async () => {
+    const built = Promise.withResolvers<{ files: never[]; sdkDependent: boolean }>();
+    buildPackage.mockImplementation(() => built.promise);
+    publishBundle.mockImplementation(upload());
+
+    expect(await fetchBundle({ ...options(), answerBy: clock })).toEqual(pendingAnswer);
+
+    let drained = false;
+    const drain = waitForShutdownWork().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+
+    built.resolve({ files: [], sdkDependent: false });
+    await drain;
+    expect(drained).toBe(true);
+    expect(records).toEqual([[0, '', '']]);
   });
 });
 

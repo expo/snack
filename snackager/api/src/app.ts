@@ -4,6 +4,7 @@ import process from 'node:process';
 
 import bundle from './bundle';
 import config from './config';
+import { trackShutdownWork } from './utils/shutdownWork';
 import logger from '../../shared/logger';
 
 export type SnackagerApp = {
@@ -41,6 +42,9 @@ export default function createApp(): SnackagerApp {
       req.method === 'HEAD'
         ? new Response(null, { status: response.status, headers: response.headers })
         : response;
+    if (shouldCloseConnection(req)) {
+      finalResponse.headers.set('Connection', 'close');
+    }
     if (pathAndQuery !== '/status') {
       logger.info(
         {
@@ -88,7 +92,7 @@ async function handle(req: Request, url: URL, matchedBundleRoute: boolean): Prom
     return new Response('Failed to parse request', { status: 400 });
   }
   if (url.pathname.startsWith('/bundle/')) {
-    return bundle(req);
+    return trackShutdownWork(bundle(req));
   }
   if (url.pathname === '/git' || url.pathname === '/git/') {
     return new Response('Git imports have been temporarily disabled.', { status: 400 });
@@ -115,6 +119,16 @@ function addCorsHeaders(req: Request, response: Response): void {
       response.headers.set('Access-Control-Allow-Headers', requestedHeaders);
     }
   }
+}
+
+// Closing while the peer is still sending a request body can reset the connection. Even GET, HEAD
+// and OPTIONS can carry a framed body.
+function shouldCloseConnection(req: Request): boolean {
+  return (
+    (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') &&
+    !req.headers.has('content-length') &&
+    !req.headers.has('transfer-encoding')
+  );
 }
 
 async function serveLocalFile(encodedSubpath: string): Promise<Response> {
