@@ -1,3 +1,4 @@
+import http from 'http';
 import Koa from 'koa';
 import bodyParser from 'koa-bodyparser';
 import compress from 'koa-compress';
@@ -11,11 +12,12 @@ import Raven from 'raven';
 import routes from './routes';
 import sw from './sw';
 import createLogger from './utils/createLogger';
+import { closeServerAsync, endConnectionsAfterNextResponse } from './utils/httpServerShutdown';
 
 const startTime = Date.now();
 console.log(`Starting Snack web server using NODE_ENV=${process.env.NODE_ENV} ...`);
 
-type ShutdownSignal = 'SIGHUP' | 'SIGINT' | 'SIGTERM' | 'SIGUSR2';
+type ShutdownSignal = 'SIGHUP' | 'SIGINT' | 'SIGTERM';
 
 const port = 3011;
 const host = '::';
@@ -139,7 +141,13 @@ app.use(
 app.use(bodyParser());
 app.use(routes());
 
-const httpServer = app.listen(port, host, backlog, () => {
+const httpServer = http.createServer(app.callback());
+
+httpServer.timeout = timeout;
+
+endConnectionsAfterNextResponse(httpServer);
+
+httpServer.listen(port, host, backlog, () => {
   const { address, port } = httpServer.address() as AddressInfo;
 
   console.log(
@@ -149,49 +157,59 @@ const httpServer = app.listen(port, host, backlog, () => {
   );
 });
 
-httpServer.timeout = timeout;
-
-httpServer.keepAliveTimeout =
-  (10 * 60 + // Google Loadbalancing has an unconfigurable 10 minute timeout
-    20) * // Make our timeout 20 seconds longer than that ([This is recommended](https://cloud.google.com/load-balancing/docs/https#timeouts_and_retries))
-  1000; // Convert to milliseconds
-
-// Listen to HTTP server error events and handle shutting down the server gracefully
 let exitSignal: ShutdownSignal | null = null;
 let httpServerError: Error | null = null;
+let shutdownPromise: Promise<void> | null = null;
 
-httpServer.on('error', (error) => {
-  httpServerError = error;
-  console.error(`There was an error with the HTTP server:`, error);
-  console.error(`The HTTP server is shutting down and draining existing connections`);
-  httpServer.close();
-});
+const signalHandlers = new Map<ShutdownSignal, () => void>();
 
-httpServer.on('close', () => {
-  console.log(`The HTTP server has drained all connections and is scheduling its exit`);
-  console.log(`The HTTP server process is exiting...`);
-  // Let other "close" event handlers run before exiting
-  process.nextTick(() => {
-    if (exitSignal) {
-      process.kill(process.pid, exitSignal);
-    } else {
-      process.exit(httpServerError ? 1 : 0);
-    }
-  });
-});
-
-const shutdown = (signal: ShutdownSignal) => {
-  console.log(
-    `Received ${signal}; the HTTP server is shutting down and draining existing connections`
-  );
+const shutdown = (cause: { signal?: ShutdownSignal; error?: Error }): void => {
   ready = false;
-  exitSignal = signal;
-  httpServer.close();
+  if (cause.error) {
+    httpServerError = cause.error;
+    console.error(`There was an error with the HTTP server:`, cause.error);
+    console.error(`The HTTP server is shutting down and draining existing connections`);
+  } else if (cause.signal) {
+    if (!exitSignal) {
+      exitSignal = cause.signal;
+    }
+    console.log(
+      `Received ${cause.signal}; the HTTP server is shutting down and draining existing connections`
+    );
+  }
+
+  if (shutdownPromise) {
+    return;
+  }
+
+  shutdownPromise = closeServerAsync(httpServer).then(() => {
+    console.log(`The HTTP server has drained all connections and is scheduling its exit`);
+    console.log(`The HTTP server process is exiting...`);
+    // Let other "close" event handlers run before exiting
+    process.nextTick(() => {
+      if (process.pid === 1 || !exitSignal) {
+        process.exit(httpServerError ? 1 : 0);
+      } else {
+        const handler = signalHandlers.get(exitSignal);
+        if (handler) {
+          process.off(exitSignal, handler);
+        }
+        process.kill(process.pid, exitSignal);
+      }
+    });
+  });
 };
 
-// TODO: In Node 9, the signal is passed as the first argument to the listener
-process.once('SIGHUP', () => shutdown('SIGHUP'));
-process.once('SIGINT', () => shutdown('SIGINT'));
-process.once('SIGTERM', () => shutdown('SIGTERM'));
-// Nodemon sends SIGUSR2 when it restarts the process it's monitoring
-process.once('SIGUSR2', () => shutdown('SIGUSR2'));
+httpServer.on('error', (error) => {
+  shutdown({ error });
+});
+
+// Use process.on so repeated signals during draining do not abort shutdown before connections close.
+const signals: ShutdownSignal[] = ['SIGHUP', 'SIGINT', 'SIGTERM'];
+for (const signal of signals) {
+  const handler = (): void => {
+    shutdown({ signal });
+  };
+  signalHandlers.set(signal, handler);
+  process.on(signal, handler);
+}

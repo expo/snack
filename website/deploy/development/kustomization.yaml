@@ -7,6 +7,10 @@ patches:
 - patch: |-
     - op: remove
       path: /spec/template/spec/containers/0/resources
+    - op: remove
+      path: /spec/template/spec/containers/0/lifecycle/preStop
+    - op: remove
+      path: /spec/template/spec/terminationGracePeriodSeconds
   target:
     group: apps
     kind: Deployment
