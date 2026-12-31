@@ -13,7 +13,8 @@ import {
   type Registry,
 } from 'smolpm';
 
-import { mockRegistry } from './helpers/mockRegistry';
+import { runBundle } from './helpers/fixturePackage';
+import { BABEL_RUNTIME_VERSION, mockRegistry } from './helpers/mockRegistry';
 import { UnbundleablePackageError } from '../../../../shared/errors';
 import installDependencies from '../installDependencies';
 import installPackage from '../installPackage';
@@ -59,6 +60,78 @@ it('installs newly discovered peer or subpath dependencies into the smolpm view'
     await fs.promises.rm(storeDir, { recursive: true, force: true });
   }
 });
+
+it.each([
+  { helper: 'slicedToArrayLoose', injected: true },
+  { helper: 'esm/iterableToArrayLimitLoose', injected: true },
+  { helper: 'AsyncGenerator', injected: true },
+  { helper: 'AsyncGenerator', injected: false },
+])(
+  'only retries a missing $helper for an injected Babel runtime (injected: $injected)',
+  async ({ helper, injected }) => {
+    const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snackager-deps-'));
+    const pkg = {
+      name: 'fixture',
+      version: '1.0.0',
+      dependencies: injected ? undefined : { '@babel/runtime': BABEL_RUNTIME_VERSION },
+    };
+    const current = mockRegistry({
+      fixture: {
+        dependencies: pkg.dependencies,
+        files: {
+          'index.js': `module.exports = require('@babel/runtime/helpers/${helper}');`,
+        },
+      },
+      '@babel/runtime': {
+        version: BABEL_RUNTIME_VERSION,
+        files: {
+          'package.json': JSON.stringify({
+            name: '@babel/runtime',
+            version: BABEL_RUNTIME_VERSION,
+            exports: { './package.json': './package.json' },
+          }),
+        },
+      },
+    });
+    const legacy = mockRegistry({
+      '@babel/runtime': {
+        version: '7.24.6',
+        files: {
+          [`helpers/${helper.replace(/^esm\//, '')}.js`]: 'module.exports = 42;',
+        },
+      },
+    });
+    const registry: Registry = {
+      pkg: (name, spec) => (spec === '7.24.6' ? legacy : current).pkg(name, spec),
+      tarball: (entry) => (entry.version === '7.24.6' ? legacy : current).tarball(entry),
+    };
+    let installed: Awaited<ReturnType<typeof installPackage>> | undefined;
+    try {
+      installed = await installPackage(pkg, { registry, storeDir });
+      const result = packageBundle({
+        pkg,
+        installed,
+        noxcturnal: true,
+        platforms: ['ios', 'web'],
+        base: 'https://example.com/fixture',
+        externalDependencies: {},
+      });
+      if (!injected) {
+        await expect(result).rejects.toThrow('is not exported');
+        expect(installed.deps).not.toHaveProperty('@babel/runtime');
+        return;
+      }
+      const files = await result;
+      expect(installed.deps['@babel/runtime']).toBe('7.24.6');
+      for (const platform of ['ios', 'web']) {
+        expect(runBundle(files[platform]['bundle.js']).fixture).toBe(42);
+      }
+    } finally {
+      await installed?.view.release();
+      await fs.promises.rm(storeDir, { recursive: true, force: true });
+    }
+  },
+);
 
 it('needs an install session to add dependencies', async () => {
   await expect(

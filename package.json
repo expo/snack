@@ -34,7 +34,7 @@
   "resolutions": {
     "@babel/core": "^7.23.6",
     "@babel/plugin-transform-typescript": "^7.23.6",
-    "@babel/runtime": "^7.23.6",
+    "@babel/runtime": "^7.29.20",
     "@babel/types": "^7.23.9"
   }
 }
