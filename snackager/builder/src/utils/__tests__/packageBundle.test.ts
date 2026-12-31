@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import fs from 'fs';
+import path from 'node:path';
 import process from 'node:process';
 import { PackageNotFoundError } from 'smolpm';
 import webpack from 'webpack';
@@ -372,6 +373,26 @@ it('resolves dependency exports in manifest order with the conditions for each p
   expect(runBundle(files.ios['bundle.js']).fixture).toEqual(['native', 'browser', 'commonjs']);
   expect(runBundle(files.android['bundle.js']).fixture).toEqual(['native', 'browser', 'commonjs']);
   expect(runBundle(files.web['bundle.js']).fixture).toEqual(['browser', 'browser', 'commonjs']);
+});
+
+it('bundles the code of a scoped vector icon package and its scoped dependency', async () => {
+  const name = '@react-native-vector-icons/feather';
+  fixture.writeManifest({ name }, `node_modules/${name}/package.json`);
+  fixture.write(
+    `node_modules/${name}/index.js`,
+    'module.exports = require("@react-native-vector-icons/common") + " feather";',
+  );
+  fixture.write(
+    `node_modules/${name}/node_modules/@react-native-vector-icons/common/index.js`,
+    'module.exports = "common";',
+  );
+  const files = await packageBundle(
+    fixture.bundleOptions({
+      pkg: { name, version: '1.0.0' },
+      cwd: path.join(fixture.root, 'node_modules', name),
+    }),
+  );
+  expect(runBundle(files.web['bundle.js'])[name]).toBe('common feather');
 });
 
 it('keeps the Firestore pipelines API when another package imports it on native', async () => {

@@ -16,6 +16,10 @@ it.each([false, true])(
     expect(await external('@expo/vector-icons/Ionicons')).toBe(
       'commonjs @expo/vector-icons/Ionicons',
     );
+    expect(await external('@react-native-vector-icons/common')).toBeUndefined();
+    expect(
+      await external('/node_modules/@react-native-vector-icons/feather/lib/module/index.js'),
+    ).toBeUndefined();
     expect(await external('react-native-gesture-handler/lib/module/index')).toBeUndefined();
     expect(await external('module://app?ctx=eyJyIjp0cnVlfQ')).toBe(
       expoRouterPlugin ? 'commonjs module://app?ctx=eyJyIjp0cnVlfQ' : undefined,
